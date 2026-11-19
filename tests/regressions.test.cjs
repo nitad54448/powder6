@@ -108,6 +108,16 @@ test('GSAS imports every bank and keeps STD counter-dependent uncertainties', as
   assert.deepEqual(Array.from(blank.sig),[Math.sqrt(123456),1]);
 });
 
+test('GSAS-II export states crystallite sizes in micrometres, as stored', () => {
+  const a=app();a.S.calculation='wppf';
+  a.state.addPhase(a.state.makePhase({name:'Si',sg:a.state.resolveSG(227),cell:{a:5.4311},profileType:'gsas_cw'}));
+  const ds=a.state.makeDataset({name:'sample',tth:[15,25,35,45],y:[10,15,20,25],inst:{bkgN:1,lambda2:0,ratio:0}});
+  a.S.datasets.push(ds);a.state.selectIds([ds.id]);ds.p['p1.size']=0.25;
+  assert.equal(a.state.toDisplay('p1.size',0.25),250,'the panel shows nanometres');
+  const text=a.context.RV.gsas2.build([ds]).files.map(f=>typeof f.data==='string'?f.data:'').join('\n');
+  assert.match(text,/Si: Size isotropic 0\.25 µm/);
+});
+
 test('GSAS-II XYE export preserves small and widely scaled observations', () => {
   const a=app(),xs=[10.123456789123,10.123456789124,11],ys=[1e-7,1e12,-1e-9],sig=[1e-8,1e-5,1e-12];
   const ds=a.state.makeDataset({name:'rescaled',tth:xs,y:ys,sig});

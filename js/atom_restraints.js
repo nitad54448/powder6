@@ -118,12 +118,14 @@ var AtomRestraints = (function () {
   }
   function wrap1(x) { x -= Math.floor(x); return x > 1 - 1e-5 ? 0 : x; }
   // the distinct positions (mod the lattice) of an atom under all the operators
+  // Compared by their separation modulo the lattice: a rounded key splits two copies of one position when a
+  // coordinate falls on a rounding boundary (0.12345) and the copies differ in the last bit.
+  function sameSite(p, q) { for (var i = 0; i < 3; i++) { var d = p[i] - q[i]; if (Math.abs(d - Math.round(d)) > 5e-5) return false; } return true; }
   function imagesOf(ops, p) {
-    var seen = {}, out = [];
+    var out = [];
     ops.forEach(function (o) {
       var r = o.r, t = o.t, q = [wrap1(r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + t[0]), wrap1(r[3] * p[0] + r[4] * p[1] + r[5] * p[2] + t[1]), wrap1(r[6] * p[0] + r[7] * p[1] + r[8] * p[2] + t[2])];
-      var key = q.map(function (x) { return Math.round(x * 1e4) % 10000; }).join(',');
-      if (!seen[key]) { seen[key] = true; out.push(q); }
+      if (!out.some(function (s) { return sameSite(s, q); })) out.push(q);
     });
     return out;
   }

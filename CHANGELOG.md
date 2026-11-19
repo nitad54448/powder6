@@ -2,6 +2,16 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.49.6 - 20 November 2026
+
+1. **Symmetry copies of an atom.** Two operators that give the same position are now recognised by their separation modulo the lattice, not by a rounded key. With a coordinate on a rounding boundary (five decimals ending in 5, such as 0.12345, on a site like x, x+1/2, z) the two copies could differ in the last bit and were kept as two atoms: the Fourier map doubled that atom in Fc, the restraints listed the same neighbour twice (a coordination rule counted it twice), and the structure report raised the multiplicity and cell content of the site. Recalculate Fourier maps and refit restrained models that have such a coordinate.
+2. **GSAS-II export.** The README stated crystallite sizes in nanometres under the unit µm, a thousand times too large for GSAS-II, and the size mixing fraction a thousand times too large as well. Sizes are now written in µm, as stored and as GSAS-II reads them, and the mixing fraction unchanged.
+3. **Validation.** Add regressions for coordinates on rounding boundaries in the Fourier orbit, the restraint neighbours and the report multiplicity, and for the size lines of the GSAS-II README. All 268 Node tests pass.
+
+## 2.49.5 - 14 November 2026
+
+1. **Structure report.** Wrap the fractional coordinates of the cell expansion modulo the lattice, so a symmetry copy at 1 and one at 0 are the same atom. This section was missing when 2.49.5 was released.
+
 ## 2.49.4 - 12 November 2026
 
 1. **Fit workers always answer.** An unexpected error in a fit worker, or in the in-window fallback, now ends that job with its message. Before, such an error never reached the page and the calculation waited until Stop was pressed.

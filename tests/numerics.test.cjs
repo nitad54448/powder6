@@ -198,3 +198,31 @@ test('doublet size broadening uses each line wavelength and preserves the source
   near(cs[1].weight*profile.preparedProfileArea(cs[1].prep)/profile.preparedProfileArea(cs[0].prep),.5,1e-12,'integrated ratio');
   assert.equal(p.lambda,1.540598,'input parameters remain unchanged');
 });
+
+test('one position reached by two operators is one atom, also on a rounding boundary', () => {
+  // (x, x+1/2, z): the second operator returns (x+1/2)-1/2, which can differ from x in the last bit. With x on a
+  // boundary of a rounded key (0.12345) the two copies were kept as two atoms.
+  Object.assign(globalThis,crystal);
+  const FM=require(path.resolve(__dirname,'..','js','fourier_map.js'));
+  globalThis.DistanceRules=require(path.resolve(__dirname,'..','js','distance_rules.js'));
+  const AR=require(path.resolve(__dirname,'..','js','atom_restraints.js'));
+  require(path.resolve(__dirname,'..','js','wyckoff_report.js'));
+  const ops=[{r:[1,0,0,0,1,0,0,0,1],t:[0,0,0],xyz:'x,y,z'},{r:[0,1,0,1,0,0,0,0,1],t:[-.5,.5,0],xyz:'y-1/2,x+1/2,z'}];
+  const cell={a:6,b:6,c:4,alpha:90,beta:90,gamma:90},ctx={cellOf:()=>cell,sitePosition:(s,u)=>u};
+  let differing=0;
+  for(const unit of [1e5,4e4])for(let i=0;i<2000;i++){
+    const x=(i*10+5)/unit;if(x>=.5)break;
+    if((x+.5)-.5!==x)differing++;
+    assert.equal(FM.orbit(ops,[x,x+.5,.1]).length,1,'Fourier orbit at x='+x);
+    const def={key:'p1',atoms:[{label:'A',site:{}},{label:'B',site:{}}],ops,system:'tetragonal'};
+    const v={'p1.A.x':x,'p1.A.y':x+.5,'p1.A.z':.1,'p1.B.x':.3,'p1.B.y':.2,'p1.B.z':.4};
+    const d=AR.contacts(def,v,ctx,()=>3)['B'].filter(o=>o.b==='A').map(o=>o.d);
+    for(let k=1;k<d.length;k++)assert.ok(d[k]-d[k-1]>1e-9,'restraint neighbour listed twice at x='+x);
+    const report=globalThis.WyckoffReport.analyse({cell,sites:[{rank:1,element:'Cu',x,y:x+.5,z:.1,wyckoff:'a',multiplicity:1}],spaceGroup:{number:1,symbol:'P1'},opMatrices:ops},{cutoff:3});
+    assert.equal(report.mult[0],1,'cell content at x='+x);
+  }
+  assert.ok(differing>100,'the fixture exercises copies that differ in the last bit');
+  // distinct positions stay distinct, and a copy across the cell edge is still the same atom
+  assert.equal(FM.orbit(ops,[.1,.2,.3]).length,2);
+  assert.equal(FM.orbit([ops[0],{r:[1,0,0,0,1,0,0,0,1],t:[1-1e-7,0,0]}],[2e-8,.2,.3]).length,1);
+});

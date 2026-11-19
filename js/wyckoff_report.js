@@ -199,7 +199,10 @@ function expandCell(sites, ops) {
     const atoms = [];
     const mult = [];
     sites.forEach((s, si) => {
-        const seen = new Set();
+        // Images are compared by their separation modulo the lattice. A rounded key splits two copies of one
+        // position whenever a coordinate falls on a rounding boundary and the copies differ in the last bit.
+        const seen = [];
+        const same = (p, q) => [0, 1, 2].every(i => { const d = p[i] - q[i]; return Math.abs(d - Math.round(d)) < 2.5e-4; });
         for (const op of ops) {
             const r = op.r, t = op.t || [0, 0, 0];
             const f = [
@@ -207,13 +210,12 @@ function expandCell(sites, ops) {
                 wrap01(r[3] * s.x + r[4] * s.y + r[5] * s.z + t[1]),
                 wrap01(r[6] * s.x + r[7] * s.y + r[8] * s.z + t[2])
             ];
-            const key = f.map(v => ((Math.round(v * 2000) % 2000) + 2000) % 2000).join(',');
-            if (seen.has(key)) continue;
-            seen.add(key);
+            if (seen.some(q => same(q, f))) continue;
+            seen.push(f);
             const occupancy=Number.isFinite(s.occupancy)?s.occupancy:1;
             if(occupancy>0)atoms.push({ site: si, element: sym(s.element), f, occupancy });
         }
-        mult.push(seen.size);
+        mult.push(seen.length);
     });
     return { atoms, mult };
 }

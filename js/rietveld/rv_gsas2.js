@@ -170,7 +170,7 @@ RV.gsas2 = (function () {
     return ['Background: "chebyschev-1" with ' + i.bkgN + ' terms over the Limits above; coefficients ' + (c.length ? c.join(', ') : '(none)') + ' (counts, the same Chebyshev polynomials over the fitted range)'];
   }
   function phaseDataLines(ds, ph) {
-    var p = ds.p, k = ph.key + '.', b = ph.broadening || {}, g = function (n) { return Number.isFinite(p[k + n]) ? trim(/^size/.test(n) ? p[k + n] * 1000 : p[k + n], 5) : '-'; }, out = [];
+    var p = ds.p, k = ph.key + '.', b = ph.broadening || {}, g = function (n) { return Number.isFinite(p[k + n]) ? trim(p[k + n], 5) : '-'; }, out = [];   // sizes are stored in µm, the unit of GSAS-II (the panel shows nm)
     if (!C.usesSeparatedProfile(ph)) return out;
     out.push(ph.name + ': Size ' + b.size + (b.size === 'ellipsoid' ? ' (' + g('size') + ', ' + g('sizeB') + ', ' + g('sizeC') + ' µm; rotations ' + g('rotA') + ', ' + g('rotB') + ', ' + g('rotC') + ')'
       : b.size === 'uniaxial' ? ' (equatorial ' + g('size') + ', axial ' + g('sizeAxial') + ' µm, axis ' + (b.sizeAxis || [0, 0, 1]).join(' ') + ')' : ' ' + g('size') + ' µm') + ', mixing ' + g('sizeMix'));
