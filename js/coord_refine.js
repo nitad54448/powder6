@@ -208,7 +208,7 @@ function crExpand(sites, symOps) {
  *
  *     d|F|^2/du = 2 (A dA/du + B dB/du)
  *     dA/du = -2 pi f (R^T h) sin(2 pi h.r)
- *     dB/def =  2 pi f (R^T h) cos(2 pi h.r)
+ *     dB/du  =  2 pi f (R^T h) cos(2 pi h.r)
  *
  * grad is accumulated into, 3 slots per site, and is left untouched when the
  * caller passes null (the value-only path used by the line search).
@@ -273,9 +273,6 @@ function refineCoordinatesAgainstWppf(o) {
     const rows = (o.obsRows || []).filter(r =>
         Number.isFinite(r.Fo2) && r.Fo2 >= 0 && Number.isFinite(r.d) && r.d > 0 &&
         !(r.h === 0 && r.k === 0 && r.l === 0));
-
-
-
     const groups = crGroupReflections(rows, opt.overlapTol, opt.fwhmAt, opt.overlapFwhmFrac);
     const B = Number.isFinite(o.overallB) ? o.overallB : 0;
     const ffn = o.formFactor || (() => null);

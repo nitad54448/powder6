@@ -2,6 +2,11 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.49.7 - 15 December 2026
+
+1. **Documentation.** The version line above the documentation's list of earlier changes still said 2.49.1. It now gives the current version.
+2. **Housekeeping.** In `coord_refine.js`, the derivative of the imaginary part was written `dB/def` in a comment and is now `dB/du`. A run of stray blank lines is removed. No calculated result changes.
+
 ## 2.49.6 - 20 November 2026
 
 1. **Symmetry copies of an atom.** Two operators that give the same position are now recognised by their separation modulo the lattice, not by a rounded key. With a coordinate on a rounding boundary (five decimals ending in 5, such as 0.12345, on a site like x, x+1/2, z) the two copies could differ in the last bit and were kept as two atoms: the Fourier map doubled that atom in Fc, the restraints listed the same neighbour twice (a coordination rule counted it twice), and the structure report raised the multiplicity and cell content of the site. Recalculate Fourier maps and refit restrained models that have such a coordinate.
