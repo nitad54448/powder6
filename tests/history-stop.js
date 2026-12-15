@@ -85,6 +85,17 @@
     const both=RV.solve.state.wy,toasts=()=>q('#status-msg').textContent+' '+[...w.document.querySelectorAll('.toast')].map(t=>t.textContent).join(' ');
     check(both && RV.solve.wyStatus(both)==='Stopped' && /\(stopped; kept after: The Wyckoff worker crashed: boom\)/.test(toasts()),'Stop then a crash is not said in full: '+toasts().slice(-300));
     record('Stop followed by a crash: the closing message says both');
+    // a charge-flipping run that has its map but then failed is not shown as completed
+    {
+      const I=RV.solve.state.ints || RV.fitHistory.list('wppf','wy').pop().solution.I,cf=err=>RV.fitHistory.solution('cf',{I,stamp:I.stamp,best:{bestR:.3},sites:[],trials:4,trialsDone:4,stopped:false,o:{},grid:32,err,seconds:'1'});
+      // History shows the newest run of a kind: a clean run first, then one that ended with an error
+      const cfHead=async()=>{RV.bus.emit('fitHistory');await frame();return [...w.document.querySelectorAll('#fit-history-list summary')].map(s=>s.textContent).filter(t=>/Charge flipping/.test(t)).join(' | ');};
+      check(cf(null),'The clean charge-flipping record was not made');let head=await cfHead();
+      check(/Completed/.test(head) && !/Ended with error/.test(head),'A clean charge-flipping run is not shown as completed: '+head);
+      check(cf('The charge-flipping worker crashed: boom'),'The failed charge-flipping record was not made');head=await cfHead();
+      check(/Ended with error/.test(head),'A charge-flipping run that ended with an error is not marked: '+head);
+    }
+    record('A charge-flipping run that ended with an error has its own status in History');
 
     // Delete asks first; Cancel keeps the run, OK removes it and Ctrl+Z brings it back
     q('#tab-history').click();await frame();q('[data-history-method="wppf"]').click();await frame();

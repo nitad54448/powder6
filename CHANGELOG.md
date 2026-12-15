@@ -2,6 +2,11 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.51.1 - 16 December 2026
+
+1. **History, charge-flipping status.** A charge-flipping run that produced its map but then failed (building the structure, or a crash after the best start) was shown as "Completed", because the status looked for the field `error` while charge flipping records its error as `err`. It now has the status "Ended with error"; the Note row of the run gives the reason. A run that produced no map is never recorded in History, so "Failed" does not apply to charge flipping.
+2. **Validation.** The history-stop page checks the status of a clean and of a failed charge-flipping run.
+
 ## 2.51.0 - 16 December 2026
 
 What Stop did to a Wyckoff search is now decided in one place (`wyStop` in `rv_solve.js`), and every reader uses it: the result panel, Save results, the closing message and History (the run header, its status and its Stopped row). Before, each reader had its own test, and the last rounds of corrections each fixed one reader and exposed another. Some of what is shown changes, so this is a MINOR release.
