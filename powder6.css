@@ -292,7 +292,7 @@ textarea.code-area::placeholder, .sv-form textarea::placeholder { font-style: it
 
 /* ---------- plots ---------- */
 .ptools { position: relative; display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; padding: var(--sp-3) 44px var(--sp-2) var(--inset); background: var(--paper); border-bottom: 0; }
-.ptools > button:not([aria-pressed]) { min-height: 28px; }
+.ptools > button:not([aria-pressed]) { min-height: var(--ctl-h); }
 .ptools .note { margin-left: auto; color: var(--warn); font-size: var(--fs-sm); }
 /* the mouse controls of the plot: a round "i" at the top right of the toolbar, its list on hover or keyboard focus */
 .info-tip { position: absolute; top: var(--sp-3); right: var(--inset); }
@@ -927,8 +927,8 @@ table.grid.ac-list input.ac-m { width: 64px; min-width: 0; max-width: 64px; padd
 .sg-chip:hover:not(.disabled) { background: var(--blue-tint); border-color: var(--blue); }
 .sg-chip.active { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
 .sg-chip.disabled { opacity: 0.35; cursor: not-allowed; }
-.sg-search-row { display: grid; grid-template-columns: 1fr 1.7fr; gap: 8px; }
-.sg-search-row input { height: 28px; }
+.sg-search-row { display: grid; grid-template-columns: 1fr 1.7fr; gap: var(--sp-2); }
+.sg-search-row input { height: var(--ctl-h); }
 .sg-list-wrap { flex: 1; min-height: 220px; overflow-y: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--panel); }
 .sg-list-item { display: grid; grid-template-columns: 48px 1fr 110px; gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-md); cursor: pointer; border-bottom: 1px solid var(--rule-2); }
 .sg-list-item:last-child { border-bottom: 0; }

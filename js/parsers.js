@@ -311,11 +311,15 @@ const detectAndParseBuffer = async (fileName, buffer) => {
                     test: (name, content, firstLine, upper, allLines) => allLines.some(line => /^BANK\s+\d+\s/i.test(line.trim())),
                     fatal: () => true,
                     parser: (content, allLines) => {
+                        // A BANK line without a type is STD, the GSAS default (GSAS-II's
+                        // reader falls back to STD too). Reading it as ESD took every
+                        // second count as the sigma of the one before: half the points,
+                        // on a 2-theta axis of the full step.
                         const bankLine = allLines.find(line => /^BANK\s+\d+\s/i.test(line.trim()));
-                        if (bankLine.toUpperCase().includes('STD')) {
-                            return parseGsasXraFile(content);
+                        if (/\bESD\b/i.test(bankLine)) {
+                            return parseGsasEsdFile(content);
                         }
-                        return parseGsasEsdFile(content);
+                        return parseGsasXraFile(content);
                     }
                 },
                 { // Jade MDI (treat as 2-column)

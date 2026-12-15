@@ -87,7 +87,7 @@ RV.solve = (function () {
     SV[k]=value;delete solutionSelection[k];
     var I=value.I,d=I && St.byId(I.dsId),ph=I && St.phaseByKey(I.phaseKey);
     if(!d || !ph || !St.hasPhase(d,ph)){render();return false;}
-    SV.phaseKey=ph.key;SV.dsId=d.id;SV.ints=I;I.stale=false;SV.extractions[d.id]=SV.extractions[d.id+':'+ph.key]={I:I,stats:d.stats};
+    SV.phaseKey=ph.key;SV.dsId=d.id;chosenDs=d.id;SV.ints=I;I.stale=false;SV.extractions[d.id]=SV.extractions[d.id+':'+ph.key]={I:I,stats:d.stats,values:intensityValues(d,ph)};
     render();return true;
   }
   function renderSelectedSolution(k,id){
@@ -238,17 +238,20 @@ RV.solve = (function () {
   }
 
   // ---------------------------------------------------------------- the phase and the dataset
-  var preparationPending=false, preparationAttempts={};
-  function intensityValues(ds) {return JSON.stringify([ds.p,ds.inst,ds.fit]);}
+  // chosenDs: the dataset picked in the "in" list of WPPF intensities, kept while it holds the phase
+  var preparationPending=false, preparationAttempts={}, chosenDs=null;
+  // What the intensities of ph in ds depend on: the values, instrument and ticks of the dataset, the phases it holds and
+  // the definition of ph that the fit uses (not its name or colour). A change of any of them makes the extraction old.
+  function intensityValues(ds,ph) {return JSON.stringify([ds.p,ds.inst,ds.fit,ds.phases,S.disabledPhases,ph?[ph.key,ph.sg.hall,ph.method,ph.profileType,ph.separatedProfile,ph.broadening,ph.poDir]:null]);}
   function prepared(ds,ph) {
     if(!ds || !ph)return null;
     var c=SV.extractions[ds.id+':'+ph.key] || SV.extractions[ds.id];
-    return c && c.stats===ds.stats && (!c.values || c.values===intensityValues(ds)) && c.I.phaseKey===ph.key && !c.I.stale?c.I:null;
+    return c && c.stats===ds.stats && (!c.values || c.values===intensityValues(ds,ph)) && c.I.phaseKey===ph.key && !c.I.stale?c.I:null;
   }
   function prepareSelected() {
     var ds=dataset(),ph=phase();
     if(preparationPending || !active() || extractWhy(ph,ds) || prepared(ds,ph))return;
-    var key=ds.id+':'+ph.key, token=intensityValues(ds),last=preparationAttempts[key];
+    var key=ds.id+':'+ph.key, token=intensityValues(ds,ph),last=preparationAttempts[key];
     if(last && last.stats===ds.stats && last.token===token)return;
     preparationPending=true;
     setTimeout(async function(){
@@ -268,8 +271,10 @@ RV.solve = (function () {
       SV.phaseKey = cur && cur.method === 'wppf' ? cur.key : (w[0] || cur || {}).key || null;
     }
     if(S.phases.length===1){
-      var first=St.first();SV.phaseKey=S.phases[0].key;SV.dsId=first ? first.id : null;
-      SV.ints=first && St.hasPhase(first,S.phases[0])?prepared(first,S.phases[0]):null;
+      // the dataset chosen in the list stays while it holds the phase; otherwise the first selected one
+      var only=S.phases[0],chosen=St.byId(chosenDs);if(!St.hasPhase(chosen,only)){chosenDs=null;chosen=null;}
+      var first=chosen || St.first();SV.phaseKey=only.key;SV.dsId=first ? first.id : null;
+      SV.ints=first && St.hasPhase(first,only)?prepared(first,only):null;
       return;
     }
     // a dataset that holds the phase: the first selected one, else the first of the list
@@ -278,7 +283,7 @@ RV.solve = (function () {
       var d = [St.first()].concat(St.selected(), S.datasets).filter(ok)[0];
       SV.dsId = d ? d.id : null;
     }
-    if(!SV.ints || SV.ints.stale || SV.ints.phaseKey!==SV.phaseKey || SV.ints.dsId!==SV.dsId)SV.ints=prepared(dataset(),phase());
+    SV.ints=prepared(dataset(),phase());
   }
   function polOf(inst) {
     if (inst.radiation === 'neutron' || inst.pol === 'none') return { mode: 'none' };
@@ -375,7 +380,7 @@ RV.solve = (function () {
       symops: got.error ? null : got.symops, symErr: got.error || '', stale: false
     };
     ds.ints = res.intensities[0];
-    SV.extractions[ds.id]=SV.extractions[ds.id+':'+ph.key]={I:SV.ints,stats:ds.stats,values:intensityValues(ds)};
+    SV.extractions[ds.id]=SV.extractions[ds.id+':'+ph.key]={I:SV.ints,stats:ds.stats,values:intensityValues(ds,ph)};
     RV.bus.emit('stats');
     var n0 = det.filter(function (r) { return r.bound; }).length, strong = det.filter(function (r) { return r.sigma > 0 && r.area > 3 * r.sigma; }).length;
     if(!options.quiet) ui.toast('Extracted ' + plural(det.length, 'intensity') + ' of ' + ph.name + ' in ' + ds.name + ': ' + strong + ' above 3σ, ' + n0 + ' held at zero; σ ' +
@@ -424,7 +429,7 @@ RV.solve = (function () {
     if (ph.sg.hall !== I.sg.hall) return 'The space group of ' + ph.name + ' changed since this extraction (' + I.sg.symbol + ' then, ' + ph.sg.symbol + ' now): fit by WPPF again.';
     var ds=St.byId(I.dsId),cache=SV.extractions[I.dsId+':'+I.phaseKey] || SV.extractions[I.dsId];
     if(!ds)return 'The dataset of this extraction is gone.';
-    if (I.stale || (cache && cache.I===I && (cache.stats!==ds.stats || (cache.values && cache.values!==intensityValues(ds))))) return 'The values changed since this extraction: refit by WPPF to update the intensities.';
+    if (I.stale || (cache && cache.I===I && (cache.stats!==ds.stats || (cache.values && cache.values!==intensityValues(ds,ph))))) return 'The values changed since this extraction: refit by WPPF to update the intensities.';
     return '';
   }
 
@@ -448,7 +453,7 @@ RV.solve = (function () {
     await new Promise(function(resolve){setTimeout(resolve,20);});
     try {
     var out = RV.sgtest.run(Object.assign(inp, { fitRec: rec, cell: I.cell, lambda: I.lambda, truncatedTo: I.pre.n < I.det.length ? I.pre.n : 0 }));
-    out.stamp = I.stamp; out.phaseName = I.phaseName; out.dsName = I.dsName; out.sgSymbol = I.sg.symbol;
+    out.stamp = I.stamp; out.phaseKey = I.phaseKey; out.phaseName = I.phaseName; out.dsId = I.dsId; out.dsName = I.dsName; out.sgSymbol = I.sg.symbol;
     SV.sgt = out;
     if (out.error) ui.toast('Space-group test: ' + out.error, 'warn');
     else {
@@ -459,8 +464,15 @@ RV.solve = (function () {
     renderSgtOut();
     } catch(e) {ui.toast('Space-group test: '+e.message,'err');} finally {St.setBusy(false);}
   }
+  // the phase a space-group test was run on (a test saved by an older version has no key: the phase of its name, else the one shown)
+  function sgtPhase(T) {
+    if (!T) return null;
+    if (T.phaseKey) return St.phaseByKey(T.phaseKey);
+    return S.phases.filter(function (p) { return p.name === T.phaseName; })[0] || phase();
+  }
+  // a group chosen in the table of the test sets the space group of the phase that was tested
   function useSetting(number, hall) {
-    var ph = St.phaseByKey(SV.ints ? SV.ints.phaseKey : SV.phaseKey);
+    var ph = SV.sgt ? sgtPhase(SV.sgt) : St.phaseByKey(SV.ints ? SV.ints.phaseKey : SV.phaseKey);
     if (!ph) { ui.toast('The phase is gone.', 'warn'); return; }
     if (S.busy) { ui.toast('A fit is running. Wait for it to finish or press Stop.', 'warn'); return; }
     var sg = St.resolveSG(number, hall);
@@ -837,6 +849,19 @@ RV.solve = (function () {
   }
   // The search reports every Z, wave, restart and assignment; the Log keeps what a user acts on: the result of each Z,
   // the ranking, the values of Z that failed and the warnings. The whole log stays in History (Search log).
+  // A solution of a stopped search whose assignment only had the screening: its score is the screening's, not a search
+  // result. Marked by the worker on the solution, else on the shortlist of the best Z (r.wyckoffResult.candidates);
+  // a result of an older run carries neither and is shown as before.
+  var SCREENED_TIP = 'The search was stopped before this assignment was fully searched; its score is the screening score.';
+  function screenedOnly(s, r) {
+    if (!s) return false;
+    if (s.screenedOnly != null) return !!s.screenedOnly;
+    var list = r && r.wyckoffResult && r.wyckoffResult.candidates;
+    if (!Array.isArray(list) || s.z !== r.z) return false;
+    var c = list.filter(function (x) { return x && x.assignment === s.assignment; })[0];
+    return !!(c && c.screenedOnly);
+  }
+  function screenedTag(s, r) { return screenedOnly(s, r) ? ' <span class="sub sv-warn" title="' + esc(SCREENED_TIP) + '">screened only</span>' : ''; }
   function wyLogSummary(run) {
     var keep = /^Z = \S+: |solutions found|^\s+\d+\. Z = |Values of Z that produced nothing|^Warning|WARNING|dropped|refused|UNRANKED|failed/;
     var lines = run.log.filter(function (l) { return keep.test(l); });
@@ -864,13 +889,16 @@ RV.solve = (function () {
       return;
     }
     var sols = Array.isArray(r.solutions) && r.solutions.length ? r.solutions : [{ z: r.z, sites: r.sites, refinement: r.refinement, assignment: (r.wyckoffResult || {}).assignment, searchCC: (r.wyckoffResult || {}).searchCC, ranked: (r.wyckoffResult || {}).ranked }];
+    // a screening score is not a search result: the fully searched solutions come first, the default pick among them
+    sols.forEach(function (s) { if (screenedOnly(s, r)) s.screenedOnly = true; });
+    sols = sols.filter(function (s) { return !s.screenedOnly; }).concat(sols.filter(function (s) { return s.screenedOnly; }));
     SV.wy = { results: r, sols: sols, pick: 0, formula: run.formula, vc: run.vc, o: run.o, I: run.I, stamp: run.I.stamp, stopped: !!r.stopped, salvaged: r.salvaged || null, seconds: dt, note: run.inp.note, n: run.inp.hklList.length, log: run.log };
     var record=RV.fitHistory && RV.fitHistory.solution('wy',SV.wy);
     if(record)SV.wy.historyId=record.id;
     solutionSelection.wy = null; if (RV.layout && RV.layout.latestStructure) RV.layout.latestStructure('wy');
     var s0 = sols[0], R = s0.refinement && Number.isFinite(s0.refinement.R) ? s0.refinement.R : NaN;
-    ui.toast('Wyckoff search of ' + run.I.phaseName + (r.stopped ? ' (stopped)' : '') + ': ' + (prettyAssign(s0.assignment) || '?') + (Number.isFinite(s0.z) ? ', Z = ' + s0.z : '') + (Number.isFinite(R) ? ', wR(F²) = ' + pct(R) : '') +
-             (sols.length > 1 ? '; ' + sols.length + ' solutions, one per Z' : '') + ', ' + dt + ' s.', 'ok');
+    ui.toast('Wyckoff search of ' + run.I.phaseName + (r.stopped ? ' (stopped)' : '') + ': ' + (prettyAssign(s0.assignment) || '?') + (Number.isFinite(s0.z) ? ', Z = ' + s0.z : '') + (Number.isFinite(R) ? ', wR(F²) = ' + pct(R) : '') + (s0.screenedOnly ? ' (screened only: stopped before its full search)' : '') +
+             (sols.length > 1 ? '; ' + sols.length + ' solutions, one per Z' : '') + ', ' + dt + ' s.', s0.screenedOnly ? 'warn' : 'ok');
     SV.shown = 'wy';
     renderWyOut(); renderStOut();
   }
@@ -887,7 +915,7 @@ RV.solve = (function () {
       I = SV.wy.I;
       var sol = SV.wy.sols[SV.wy.pick] || SV.wy.sols[0];
       sites = (sol.sites || []).map(function (s, i) { return { rank: i + 1, element: capEl(s.element), x: s.x, y: s.y, z: s.z, wyckoff: s.wyckoff || '', multiplicity: s.multiplicity }; });
-      label = 'Wyckoff search' + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (sol.refinement && Number.isFinite(sol.refinement.R) ? ' (wR(F²) = ' + pct(sol.refinement.R) + ')' : '');
+      label = 'Wyckoff search' + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (sol.refinement && Number.isFinite(sol.refinement.R) ? ' (wR(F²) = ' + pct(sol.refinement.R) + ')' : '') + (screenedOnly(sol, SV.wy.results) ? ', screened only' : '');
     } else return null;
     if (!sites.length) return null;
     var got = symopsFor(I.sg);
@@ -1248,8 +1276,11 @@ RV.solve = (function () {
   function renderSgtOut() {
     var el = $('#sv-sgt-out');
     if (!el) return;
-    var T = SV.sgt;
+    var T = SV.sgt, tested = sgtPhase(T), cur = phase();
+    // a test of a deleted phase is dropped; a test of another phase is not offered as choices for this one
+    if (T && !tested) SV.sgt = T = null;
     if (!T) { el.innerHTML = SV.ints ? '' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'; return; }
+    if (cur && tested !== cur) { el.innerHTML = '<p class="hint">The last space-group test is of ' + esc(tested.name) + ' in ' + esc(T.dsName) + '. Select ' + esc(tested.name) + ' in WPPF intensities to see it, or test the space groups of ' + esc(cur.name) + '.</p>'; return; }
     if (T.error) { el.innerHTML = '<p class="sv-warn">' + esc(T.error) + '</p>'; return; }
     var rows = T.rows.slice(0, 16), fitLab = RV.sgtest.label(T.fitRec), open = T.openRec, older = !SV.ints || SV.ints.stamp !== T.stamp;
     el.innerHTML = '<p>' + plural(T.n, 'intensity') + ' of ' + esc(T.phaseName) + ' in ' + esc(T.dsName) + (T.truncatedTo ? ' (the ' + T.truncatedTo + ' lowest-angle)' : '') + ', Laue class ' + esc(T.laue) + ': ' + plural(T.rows.length, 'set') + ' of absences among the settings. ' +
@@ -1397,12 +1428,13 @@ RV.solve = (function () {
     function none(msg) { el.innerHTML = msg; if (sitesEl) sitesEl.innerHTML = '<p class="hint">No Wyckoff solution yet.</p>'; if (sum) sum.textContent = ''; }
     if (!R) { none(SV.ints ? '<p class="hint">Run the Wyckoff search.</p>' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'); return; }
     if (R.error) { none('<p class="sv-warn">' + esc(R.error) + '</p>'); return; }
-    var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {};
-    if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R);
+    var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {}, screened = screenedOnly(sol, R.results);
+    if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R) + (screened ? ', screened only' : '');
     var h = (R.salvaged ? '<p class="sv-warn">' + esc(R.salvaged) + ' Kept the best structure received before the search ended' + (sol.unrefined ? '; this one has search coordinates only (no quench, no refinement)' : '') + '. The choice is provisional.</p>' :
              R.stopped ? '<p class="sv-warn">Stopped early: the quench was skipped, the choice is provisional.</p>' : '') +
       '<dl class="sv-dl"><dt>Formula unit</dt><dd>' + esc(R.formula) + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (Number.isFinite(sol.rho) ? ', ρ = ' + f(sol.rho, 3) + ' g/cm³' : '') + '</dd>' +
-        '<dt>Assignment</dt><dd>' + esc(prettyAssign(sol.assignment) || '?') + '</dd>' +
+        '<dt>Assignment</dt><dd>' + esc(prettyAssign(sol.assignment) || '?') + screenedTag(sol, R.results) + '</dd>' +
+        (screened ? '<dt>Caution</dt><dd class="sv-warn">Screened only: ' + esc(SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1)) + ', not that of a full search.</dd>' : '') +
         '<dt>wR(F²)</dt><dd>' + (Number.isFinite(ref.R) ? pct(ref.R) : 'not refined') + (Number.isFinite(sol.searchCC) ? ', search wR2 ' + pct(1 - sol.searchCC, 1) : '') + '</dd>' +
         (ref.skipped ? '<dt>Refinement</dt><dd class="sv-warn">Skipped: ' + esc(ref.skipped) + '.</dd>' : '') +
         (sol.ranked === false ? '<dt>Caution</dt><dd class="sv-warn">Unranked: ' + f(sol.obsPerParam, 2) + ' effective observations per free parameter. One candidate among several, not a solution.</dd>' : '') +
@@ -1411,7 +1443,7 @@ RV.solve = (function () {
       h += '<h3>One solution per Z</h3><div class="table-wrap"><table class="grid compact"><thead><tr><th></th><th>Z</th><th>ρ g/cm³</th><th>wR(F²)</th><th>Assignment</th><th>Atoms</th></tr></thead><tbody>' +
         R.sols.map(function (s, i) {
           return '<tr' + (i === R.pick ? ' class="best"' : '') + '><td><input type="radio" name="sv-wy-pick" data-wypick="' + i + '"' + (i === R.pick ? ' checked' : '') + ' aria-label="Solution with Z = ' + s.z + '"></td><td>' + s.z + '</td><td>' + f(s.rho, 2) + '</td><td>' +
-                 (s.refinement && Number.isFinite(s.refinement.R) ? pct(s.refinement.R) : 'not refined') + '</td><td>' + esc(prettyAssign(s.assignment)) + '</td><td>' + (s.nAtoms != null ? s.nAtoms : (s.sites || []).length) + '</td></tr>';
+                 (s.refinement && Number.isFinite(s.refinement.R) ? pct(s.refinement.R) : 'not refined') + '</td><td>' + esc(prettyAssign(s.assignment)) + screenedTag(s, R.results) + '</td><td>' + (s.nAtoms != null ? s.nAtoms : (s.sites || []).length) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     el.innerHTML = h;
@@ -1463,7 +1495,7 @@ RV.solve = (function () {
     var resultKind=e.target.closest('#structure-result-cf')?'cf':e.target.closest('#structure-result-wy')?'wy':null;
     if(resultKind && solutionSelection[resultKind] && !inspectingSolution)return withSolution(resultKind,function(){onClick(e);});
     var t = e.target, b;
-    if ((b = t.closest('[data-svph]'))) { SV.phaseKey = b.getAttribute('data-svph'); pickDefaults(); renderBar(); renderInt(); renderDensity(); if (RV.fourier) RV.fourier.sync(); return; }
+    if ((b = t.closest('[data-svph]'))) { SV.phaseKey = b.getAttribute('data-svph'); pickDefaults(); renderBar(); renderInt(); renderDensity(); renderSgtOut(); if (RV.fourier) RV.fourier.sync(); return; }
     if ((b = t.closest('[data-sgset]'))) { var p = b.getAttribute('data-sgset').split('|'); useSetting(+p[0], p.slice(1).join('|')); return; }
     if (!(b = t.closest('[data-sv]'))) return;
     switch (b.getAttribute('data-sv')) {
@@ -1499,7 +1531,7 @@ RV.solve = (function () {
       else if(key==='sites')o.densitySites=t.checked;
       saveOpts();renderDensityMap();return;
     }
-    if (t.id === 'sv-ds') { SV.dsId = +t.value || null; pickDefaults();renderBar();renderInt();renderDensity();if(RV.fourier)RV.fourier.sync();return; }
+    if (t.id === 'sv-ds') { SV.dsId = chosenDs = +t.value || null; pickDefaults();renderBar();renderInt();renderDensity();if(RV.fourier)RV.fourier.sync();return; }
     if ((k = t.getAttribute('data-opt'))) {
       if (k === 'sgtN') { var issue=sgtCountIssue();t.setCustomValidity(issue);if(issue)t.setAttribute('aria-invalid','true');else t.removeAttribute('aria-invalid');syncAble();if(issue){ui.toast(issue,'warn');return;}SV.opts.sgtN=Number(t.value);SV.opts.sgtAuto=false; }
       else { SV.opts[k] = t.value.trim(); syncShared(t); }
@@ -1557,7 +1589,7 @@ RV.solve = (function () {
     }
     if ((!kind || kind==='wy') && SV.wy && SV.wy.sols) {
       var sol = SV.wy.sols[SV.wy.pick] || SV.wy.sols[0];
-      L.push('', '### Wyckoff search: ' + SV.wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (SV.wy.stopped ? ' (stopped early)' : ''));
+      L.push('', '### Wyckoff search: ' + SV.wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (SV.wy.stopped ? ' (stopped early)' : '') + (screenedOnly(sol, SV.wy.results) ? ' (screened only: ' + SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1) + ')' : ''));
       if (wy) sites('site\telement\tWyckoff\tx\ty\tz\tmult', labelled(wy.sites));
     }
     // the structure plot as it is on screen, on the background of the plots (its canvas is transparent)
@@ -1626,7 +1658,7 @@ RV.solve = (function () {
   }
   function restoreArchive(value,options){
     // Project boundaries must also clear caches keyed by IDs reused by the new project.
-    SV.extractions={};preparationAttempts={};SV.sgt=null;SV.cf=null;SV.wy=null;SV.ints=null;
+    SV.extractions={};preparationAttempts={};chosenDs=null;SV.sgt=null;SV.cf=null;SV.wy=null;SV.ints=null;
     SV.dsId=null;SV.phaseKey=null;SV.shown=null;
     solutionSelection={};solutionViews={};inspectingSolution=false;
     value=value || {};
@@ -1640,7 +1672,8 @@ RV.solve = (function () {
     // A saved copy keeps only what has the type of the defaults: a hand-edited or older file cannot put an object in a number.
     SV.opts=cleanOpts(value.opts);
     var d=SV.ints && St.byId(SV.ints.dsId);
-    if(d && d.inst.lambda1===SV.ints.lambda)SV.extractions[d.id]={I:SV.ints,stats:d.stats};else SV.ints=null;
+    var dph=SV.ints && St.phaseByKey(SV.ints.phaseKey);
+    if(d && d.inst.lambda1===SV.ints.lambda)SV.extractions[d.id]={I:SV.ints,stats:d.stats,values:dph?intensityValues(d,dph):undefined};else SV.ints=null;
     // A Wyckoff result is saved once, with a reference to the extraction (archive). It gets it back here even when the
     // extraction cache was just dropped because the dataset changed: the stored result is still theirs to look at.
     if(SV.wy && SV.wy.intsRef){delete SV.wy.intsRef;SV.wy.I=SV.ints || archivedInts;}
@@ -1675,8 +1708,10 @@ RV.solve = (function () {
     RV.bus.on('theme',function(){if(typeof Density3D!=='undefined')Density3D.applyTheme();});
     RV.bus.on('tab', function () { if(active() && dirty)render();else if(active()){renderBar();renderInt();renderStOut();} });
     RV.bus.on('acc', onAcc);
-    RV.bus.on('phases', function () { if (SV.ints) SV.ints.stale = true; refresh(); });
-    RV.bus.on('params', function () { if (SV.ints) SV.ints.stale = true; if (active()) { renderBar(); renderInt(); renderDensity(); } else dirty = true; });
+    // An extraction is current while its dataset's fit, values and phase definition are (prepared() compares them), so
+    // an unrelated edit, a rename or a colour leaves it usable; a test of a deleted phase is dropped.
+    RV.bus.on('phases', function () { if (SV.sgt && !sgtPhase(SV.sgt)) SV.sgt = null; refresh(); });
+    RV.bus.on('params', function () { if (active()) { renderBar(); renderInt(); renderDensity(); } else dirty = true; });
     RV.bus.on('stats', function () { if (active()) renderBar(); else dirty = true; });
     RV.bus.on('phaseSel', function () { var cur = St.currentPhase(); if (cur && cur.method === 'wppf' && cur.key !== SV.phaseKey) { SV.phaseKey = cur.key; refresh(); } });
     ['datasets', 'selection', 'tables'].forEach(function (ev) { RV.bus.on(ev, function () { if (!dataset()) SV.dsId = null; refresh(); }); });
@@ -1684,6 +1719,6 @@ RV.solve = (function () {
     RV.bus.on('theme', function () { if (active()) { if (SV.cf && SV.cf.best) spark($('#sv-cf-spark'), SV.cf.best.rHistory); renderStOut(); } });
   }
 
-  return { init: init, running: running, stop: stop, report: report, render: render, saveHkl:saveHkl, hklWhy:hklWhy, autoExtract:autoExtract, probeGPU:probeGPU, budgetFor:budgetFor, gpuBudget:gpuBudget, state: SV, cfDensityData: cfDensityData, renderDensityMap: renderDensityMap, symopsFor: symopsFor, parseFormula: parseFormula,
+  return { init: init, running: running, stop: stop, report: report, render: render, saveHkl:saveHkl, hklWhy:hklWhy, staleNote:staleNote, autoExtract:autoExtract, probeGPU:probeGPU, budgetFor:budgetFor, gpuBudget:gpuBudget, state: SV, cfDensityData: cfDensityData, renderDensityMap: renderDensityMap, symopsFor: symopsFor, parseFormula: parseFormula,
            validateConstraints: validateConstraints, assignCf: assignCf,renderSelectedSolution:renderSelectedSolution,adoptSolution:adoptSolution,reportSelected:function(){var k=RV.layout && RV.layout.structureKind();return withSolution(k,function(){return report(k);});},archive:archive,archiveFingerprint:archiveFingerprint,restoreArchive:restoreArchive,exportTo:exportTo };
 })();

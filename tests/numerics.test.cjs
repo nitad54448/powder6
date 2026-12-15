@@ -199,6 +199,29 @@ test('doublet size broadening uses each line wavelength and preserves the source
   assert.equal(p.lambda,1.540598,'input parameters remain unchanged');
 });
 
+test('the TCH pattern is continuous as SL and HL leave zero, so their Jacobian columns are slopes, not steps', () => {
+  const profile=js('profile.js');
+  const base={profileType:'tch_aniso',U:2,V:-2,W:5,X:3,Y:1,SL:0,HL:0,lambda:1.540598,minFwhm:1e-3};
+  const peaks=[20,45,80,130].map(t=>({tth:t,intensity:1000,d:base.lambda/(2*Math.sin(t*Math.PI/360)),h_orig:1,k_orig:0,l_orig:0}));
+  const axis=Float64Array.from({length:6001},(_,i)=>15+i*.02);
+  const y=q=>profile.calculatePatternCPU(axis,peaks,Object.assign({},base,q));
+  const y0=y({}), top=Math.max(...y0);
+  // at SL = HL = 0 the window is the symmetric one (the result there is unchanged)
+  near(profile.prepareVoigt(45,45,peaks[1],base).max_d,profile.prepareVoigt(45,45,peaks[1],Object.assign({},base,{SL:1e-14})).max_d,1e-12,'window at the origin');
+  for(const name of ['SL','HL']){
+    const tiny=y({[name]:1e-12});
+    assert.ok(tiny.every((v,i)=>Math.abs(v-y0[i])<=1e-6*top),name+' = 1e-12 must not move the pattern');
+    // the forward difference at the core's step (1e-5) agrees with a much smaller one: no jump divided by the step
+    const slope=h=>{const yh=y({[name]:h});return yh.map((v,i)=>(v-y0[i])/h);}, big=slope(1e-5), small=slope(1e-8);
+    const scale=Math.max(...small.map(Math.abs));
+    assert.ok(scale>0,name+' has an effect');
+    assert.ok(big.every((v,i)=>Math.abs(v-small[i])<=.02*scale),name+' derivative is step-independent at 0');
+  }
+  // the WebGPU kernel uses the same continuous window rule
+  const gpu=require('node:fs').readFileSync(path.resolve(__dirname,'..','js','pt_gpu.js'),'utf8');
+  assert.match(gpu,/base\/\(1\.0-min\(0\.5,abs\(pk\.asym\)\*base\)\)/);
+});
+
 test('one position reached by two operators is one atom, also on a rounding boundary', () => {
   // (x, x+1/2, z): the second operator returns (x+1/2)-1/2, which can differ from x in the last bit. With x on a
   // boundary of a rounded key (0.12345) the two copies were kept as two atoms.

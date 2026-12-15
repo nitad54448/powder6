@@ -682,8 +682,13 @@ prep = { type: 2, x0, asym_param, H_G_L, H_L_L, H_G_R, H_L_R,
     // against 1/I weights and it made the one-sided finite-difference
     // Jacobian discontinuous.
     //
-    // Asymmetry broadens one flank by up to 1/(1-0.95) ... in practice the
-    // clamp limits it to ~2x, so widen the window when asymmetry is active.
+    // Asymmetry stretches one flank: delta / (1 - t) with t = asym * delta, so
+    // the stretched flank reaches the symmetric edge value at R0 / (1 - |asym| R0).
+    // The window grows by that factor, capped at 2 (|asym| R0 = 0.5). It must
+    // be CONTINUOUS in asym: a window that jumped from R0 to 2 R0 as SL or HL
+    // left 0 moved the pedestal and changed every peak by a finite amount at the
+    // default SL = HL = 0, and the forward-difference Jacobian of inst.SL there
+    // was that jump divided by the step. pt_gpu.js (makePeak) applies the same rule.
     prep.window_fwhm = Math.max(1e-6, fwhm_total);
     // Window scaled by Lorentzian content: 8 FWHM for a pure Gaussian up to
     // CALCULATION_WINDOW_MULTIPLIER_L for a pure Lorentzian, capped in degrees
@@ -691,8 +696,9 @@ prep = { type: 2, x0, asym_param, H_G_L, H_L_L, H_G_R, H_L_R,
     const etaWin = Math.max(0, Math.min(1, prep.eta || 0));
     const windowMult = CALCULATION_WINDOW_MULTIPLIER_G
                      + (CALCULATION_WINDOW_MULTIPLIER_L - CALCULATION_WINDOW_MULTIPLIER_G) * etaWin;
+    const symmetricRadius = windowMult * Math.max(0.01, prep.window_fwhm);
     const truncationRadius = Math.min(PROFILE_WINDOW_MAX_DEG,
-        windowMult * Math.max(0.01, prep.window_fwhm) * (asym_param !== 0 ? 2.0 : 1.0));
+        symmetricRadius / (1.0 - Math.min(0.5, Math.abs(asym_param) * symmetricRadius)));
 
     // Pedestal: the profile value at the truncation radius. Subtracting it
     // (clamped at zero) is what makes the profile reach zero continuously at

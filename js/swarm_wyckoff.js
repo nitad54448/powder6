@@ -937,6 +937,53 @@ function rampedGroupCount(nGroups, generation, maxGen, startFrac = 0.25, fullBy 
     return Math.max(8, Math.min(nGroups, Math.round(nGroups * frac)));
 }
 
+/**
+ * The generation-0 sanity check of the kernel's output.
+ *
+ * A kernel that compiles, dispatches and writes nothing leaves no finite
+ * fitness at all; one that does not discriminate scores every chain alike.
+ * The second test only means something when the chains CAN differ: when no
+ * assignment of the wave has a free coordinate (NaCl in Fm-3m, CaF2), every
+ * chain of an assignment holds the same structure and equal scores are right.
+ *
+ * @param {Float32Array} fitArr  fitness per chain
+ * @param {number} n             chains
+ * @param {boolean} canVary      some assignment of the wave has a free coordinate
+ * @param {Object} refl          { nGroups, nRefl }, for the message
+ * @returns {{lo:number, hi:number, finite:number}}
+ */
+function swCheckSpread(fitArr, n, canVary, refl) {
+    let lo = Infinity, hi = -Infinity, finite = 0;
+    for (let i = 0; i < n; i++) {
+        const f = fitArr[i];
+        if (!Number.isFinite(f)) continue;
+        finite++; if (f < lo) lo = f; if (f > hi) hi = f;
+    }
+    if (finite === 0) {
+        throw new Error('The GPU returned no finite fitness values. The kernel ran but ' +
+                        'produced NaN or Inf everywhere - check the browser console for ' +
+                        'WGSL validation errors.');
+    }
+    if (canVary && hi - lo < 1e-9) {
+        throw new Error(`Every chain scored exactly ${hi.toFixed(6)}. The kernel is not ` +
+                        `discriminating between structures, so any ranking would be the ` +
+                        `enumeration order rather than a result. Check the console for ` +
+                        `WGSL errors and that the reflection buffers are non-empty ` +
+                        `(${refl.nGroups} groups, ${refl.nRefl} reflections).`);
+    }
+    return { lo, hi, finite };
+}
+
+/**
+ * The order of the search's results: every fully searched assignment before
+ * any that only had the screening (screenedOnly, a stopped run), each group by
+ * fitness, best first. So a stopped run's pick is the best fully searched
+ * candidate whenever there is one.
+ */
+function swResultOrder(a, b) {
+    return (!!a.screenedOnly - !!b.screenedOnly) || (b.cc - a.cc);
+}
+
 /* ------------------------------------------------------------------ */
 /*  The search                                                         */
 /* ------------------------------------------------------------------ */
@@ -1085,16 +1132,9 @@ async function runWyckoffSearch(o) {
     // distance windows the kernel penalises against, so the combinatorial
     // filter and the energy cannot disagree about what the user asked for.
     // Only windows that state a COUNT say anything about the shape of a
-    // coordination shell; a bare distance range does not.
-    const coordination = {};
-    for (const w of (o.windows || [])) {
-        if (!w || !Number.isFinite(w.count) || w.count <= 0) continue;
-        const key = String(w.a).toUpperCase();
-        // Keep the most demanding statement if several name the same centre.
-        if (!coordination[key] || w.count > coordination[key].count) {
-            coordination[key] = { count: w.count, geometry: w.geometry || null };
-        }
-    }
+    // coordination shell; a bare distance range does not. An "at least" count
+    // keeps its mode, so it is not filtered as if it were exact.
+    const coordination = coordinationFromWindows(o.windows);
 
     // The coordination filter is CORRECT and stays on. Checked against PbSO4 in
     // Pnma: without it the enumeration returns 35 assignments, with it 19, and
@@ -1731,6 +1771,8 @@ async function runWyckoffSearch(o) {
 
 
     const results = [];
+    const pushedIds = new Set();   // the assignments already in results
+    let screenKept = null;         // once the screening has ended: the assignments it sent on to the full search
     let stopped = false;
 
     // Per-assignment global bests, kept for the whole run: a screened
@@ -1755,6 +1797,8 @@ async function runWyckoffSearch(o) {
         const stageIndex = wave.stage === 'screen' ? wi + 1 : wi + 1 - nScreenWaves;
         const stageCount = wave.stage === 'screen' ? nScreenWaves : nFullWaves;
         let ids = wave.ids.slice();
+        // No assignment of this wave has a free coordinate: one evaluation scores it, there is nothing to sample.
+        const frozen = !wave.ids.some(A => assignments[A].sites.some(s => wyckoffFreedom(s.w) > 0));
         const assignOf = wave.assignOf;
 
         for (let i = 0; i < numParticles; i++) {
@@ -2102,26 +2146,13 @@ async function runWyckoffSearch(o) {
          * it is just the enumeration order with a correlation of zero attached.
          */
         function checkSpread(fitArr) {
-            let lo = Infinity, hi = -Infinity, finite = 0;
-            for (let i = 0; i < numParticles; i++) {
-                const f = fitArr[i];
-                if (!Number.isFinite(f)) continue;
-                finite++; if (f < lo) lo = f; if (f > hi) hi = f;
-            }
-            if (finite === 0) {
-                throw new Error('The GPU returned no finite fitness values. The kernel ran but ' +
-                                'produced NaN or Inf everywhere - check the browser console for ' +
-                                'WGSL validation errors.');
-            }
-            if (hi - lo < 1e-9) {
-                throw new Error(`Every chain scored exactly ${hi.toFixed(6)}. The kernel is not ` +
-                            `discriminating between structures, so any ranking would be the ` +
-                            `enumeration order rather than a result. Check the console for ` +
-                            `WGSL errors and that the reflection buffers are non-empty ` +
-                            `(${refl.nGroups} groups, ${refl.nRefl} reflections).`);
-        }
-        say(`Generation 0 fitness spread ${lo.toFixed(4)} to ${hi.toFixed(4)} ` +
-            `across ${finite} chain(s).`);
+            // A wave whose assignments have no free coordinate (NaCl in Fm-3m: Na 4b, Cl 4a) puts every chain
+            // of an assignment on the same structure, so equal scores are the right answer there, not a fault.
+            const canVary = !frozen;
+            const { lo, hi, finite } = swCheckSpread(fitArr, numParticles, canVary, refl);
+            say(`Generation 0 fitness spread ${lo.toFixed(4)} to ${hi.toFixed(4)} ` +
+                `across ${finite} chain(s)` + (canVary ? '.' : '; no assignment has a free coordinate, so ' +
+                `there is nothing to search and the scores are those of the fixed positions.`));
     }
 
       for (let restart = 0; restart < restarts && !stopped; restart++) {
@@ -2196,14 +2227,13 @@ let needCurrentEval = true, firstEval = (wi === 0);
         // short independently of the replica-exchange interval; draining does
         // not change particle states, best caches or the exchange schedule.
         let drainEvery = 1, pendingGenerations = 0, burstStart = performance.now();
-        const gpuLoss = device.lost.then(info => { throw new Error('Wyckoff GPU device lost: '+(info.message || info.reason)); });
-        gpuLoss.catch(()=>{});
+        // The run's one device-lost chain (lostPromise), not a new reaction on device.lost for every restart.
         async function drainComputeQueue() {
             let timer;
             try {
                 await Promise.race([
                     device.queue.onSubmittedWorkDone(),
-                    gpuLoss,
+                    lostPromise,
                     new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Wyckoff GPU queue timed out; reduce particles or the reflection range.')),5000);})
                 ]);
                 const elapsed = Math.max(1,performance.now()-burstStart);
@@ -2254,6 +2284,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
                 syncStateToGPU();
                 needCurrentEval = false;
             }
+            // Nothing can move: every site of every assignment here is a fixed point. The structure has just been
+            // scored and recorded; the full-resolution re-score after the restarts is what gets reported.
+            if (frozen) break;
 
             /* ---- GPU-resident MCMC dispatch: enqueue and move on ---- */
             dispatchCoords(null, true);
@@ -2417,6 +2450,7 @@ let needCurrentEval = true, firstEval = (wi === 0);
                 .filter(A => Number.isFinite(gBestCC[A]))
                 .sort((a, b) => (gBestCC[b] - gBestPen[b]) - (gBestCC[a] - gBestPen[a]));
             const kept = ranked.slice(0, keepCount);
+            screenKept = new Set(kept);
             if (!kept.length) throw new Error('The screening produced no finite score for any assignment.');
             say(`Screening done:${ranked.length} assignment(s) scored at full resolution; the best ${kept.length} ` +
                 `(wR2 ${((1 - gBestCC[kept[0]]) * 100).toFixed(1)}% to ${((1 - gBestCC[kept[kept.length - 1]]) * 100).toFixed(1)}%) ` +
@@ -2424,13 +2458,25 @@ let needCurrentEval = true, firstEval = (wi === 0);
             waves.push(...stageWaves(kept, 'search'));
         }
     }
-    // Stopped during the screening: its scores are all there is, re-scored at
-    // full resolution like any stopped run.
-    if (!results.length && nScreenWaves) pushResults(assignments.map((_, A) => A));
+    // Stopped before every assignment had its full search -- during the
+    // screening, or during an early full-search wave with the screened winners
+    // still queued for a later one: their screening scores, re-scored at full
+    // resolution, are all there is, and they stay in the list, marked as not
+    // fully searched, rather than vanishing because the user pressed Stop.
+    if (nScreenWaves && (stopped || !results.length)) {
+        const before = results.length;
+        // once the screening has ended, only the assignments it kept: those it ranked out stay out
+        pushResults(assignments.map((_, A) => A).filter(A => !pushedIds.has(A) && (!screenKept || screenKept.has(A))), true);
+        if (results.length > before) {
+            say(`${results.length - before} assignment(s) kept with their screening scores only: the run was ` +
+                `stopped before their full search.`);
+        }
+    }
 
-    function pushResults(list) {
+    function pushResults(list, screenedOnly = false) {
         for (const A of list) {
             if (!Number.isFinite(gBestFit[A]) || gBestFit[A] <= -Infinity) continue;
+            pushedIds.add(A);
             // The reported penalty is the RAW one, at weight 1. Reporting it at
             // whatever the ramp happened to reach makes two candidates recorded
             // at different moments incomparable, and makes the number depend on
@@ -2439,7 +2485,8 @@ let needCurrentEval = true, firstEval = (wi === 0);
                            cc: Number.isFinite(gBestCC[A]) ? gBestCC[A] : gBestFit[A],
                            penalty: Number.isFinite(gBestCC[A]) ? gBestPen[A] : 0,
                            coords: gBestPos.slice(A * coordsPerParticle,
-                                                  (A + 1) * coordsPerParticle) });
+                                                  (A + 1) * coordsPerParticle),
+                           screenedOnly });
         }
     }
 
@@ -2454,7 +2501,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
     // nothing if slightly wrong, but ranking on them would let an arbitrary
     // constant decide which structure is reported. Distance windows are
     // enforced afterwards as a filter, which needs no weight at all.
-    results.sort((a, b) => b.cc - a.cc);
+    // Fully searched assignments first: a screening score (a stopped run's
+    // queued assignments) is a shorter search, not a rival on equal terms.
+    results.sort(swResultOrder);
     // More than the UI shows. Chemistry filtering happens in the caller, where
     // the contact code lives, and filtering a list of five can leave one.
     const topN = o.topN ?? SW_DEFAULTS.topN;
@@ -2483,6 +2532,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
         const nEff = (refl.leverage && refl.leverage.nEff) || 0;
         return { cc: r.cc, score: r.score, penalty: r.penalty, assignment: A.sites.map(s => `${s.element} ${s.w.multiplicity}${s.w.letter}`).join(', '),
                  harkerResidual: A.harkerResidual, sites, nFreeParams,
+                 // True when the run was stopped before this assignment had its
+                 // full search: the score is the screening's, at full resolution.
+                 screenedOnly: !!r.screenedOnly,
                  // What this candidate's score actually rests on. Carried per
                  // candidate because nFreeParams is per candidate; nEff is a
                  // property of the data and is the same for all of them.
@@ -2573,7 +2625,8 @@ let needCurrentEval = true, firstEval = (wi === 0);
             `the fitness is weighted, so a group counts for its share of the ` +
             `weighted variance, not for being in the list.`);
         if (lev.top.length) {
-            say(`  ${lev.top.slice(0, 3).map(t => `(${t.hkl}) ${(100 * t.share).toFixed(0)}%`).join(', ')}` +
+            // A group has no single hkl (it may hold several overlapped reflections), so it is named by its d.
+            say(`  ${lev.top.slice(0, 3).map(t => `d ${Number.isFinite(t.d) ? t.d.toFixed(3) : '?'} A ${(100 * t.share).toFixed(0)}%`).join(', ')}` +
                 ` -- top three carry ${(100 * lev.share).toFixed(0)}% of it.`);
         }
     }
@@ -2647,5 +2700,5 @@ let needCurrentEval = true, firstEval = (wi === 0);
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = { SHARKO_SWARM_WYCKOFF_VERSION, runWyckoffSearch, swPackReflections, swScatteringTable,
-                       swMaxGenAtoms, rampedGroupCount, swSetSeed, swSeed, swRng };
+                       swMaxGenAtoms, rampedGroupCount, swSetSeed, swSeed, swRng, swCheckSpread, swResultOrder };
 }

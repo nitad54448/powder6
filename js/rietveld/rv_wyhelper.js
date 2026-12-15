@@ -52,7 +52,12 @@ RV.wyHelper = (function(){
         if(!all.length)return;
         var lo=Math.max(0.3,Math.min.apply(null,all)-tol),hi=Math.max.apply(null,all)+tol,counts=per.map(function(x){return x.length;});
         if(counts.every(function(n){return n===counts[0];}))lines.push(A+' '+B+' '+counts[0]+' '+f2(lo)+'/'+f2(hi));
-        else if(counts.every(function(n){return n>0;}))lines.push(A+' '+B+' - '+f2(lo)+'/'+f2(hi));
+        // a nearest-distance rule binds both ways round (the search applies "A B -" to every A and to every B), so it is
+        // written only when every B of the molecule has an A neighbour too
+        else if(counts.every(function(n){return n>0;})){
+          if(atoms.every(function(b,k){return b.el!==B || nb[k].some(function(n){return atoms[n.k].el===A;});}))lines.push(A+' '+B+' - '+f2(lo)+'/'+f2(hi));
+          else notes.push('not every '+B+' of the molecule has a '+A+' neighbour, so the nearest-distance rule '+A+'–'+B+', which binds both ways, is left out');
+        }
         else notes.push('not every '+A+' of the molecule has a '+B+' neighbour, so '+A+'–'+B+' is left out');
       });
     });

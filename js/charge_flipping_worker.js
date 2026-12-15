@@ -2532,20 +2532,26 @@ if (typeof module !== 'undefined' && module.exports) {
 //    2. average the density over those operators
 //    3. reduce the peaks to one representative per orbit, with multiplicity
 //
-//  Step 1 has a closed form. For x' = xR + t, a correctly positioned
-//  structure satisfies
+//  Step 1 has a closed form. With this file's convention (F = forward fft3d
+//  of rho, i.e. F(h) = sum rho(x) exp(-2*pi*i h.x); hR the row vector h times
+//  R), a structure with rho(Rx + t) = rho(x) satisfies
 //
-//        F(hR) = F(h) . exp(-2*pi*i * h.t)
+//        F(hR) = F(h) . exp(+2*pi*i * h.t)
 //
-//  Our map is displaced by an unknown s, so its phases carry an extra
-//  -2*pi*h.s. Writing psi_g(h) = phi(hR) - phi(h) + 2*pi*h.t and
-//  k_g(h) = hR - h (an integer vector), the agreement for a trial shift s is
+//  -- the relation modelInitialGrid and the symmetrisation use. The sign
+//  matters: a translation of 1/2 hides it, one of 1/3, 1/4 or 1/6 (3_1, 4_1,
+//  6_1, d glides, R centring...) does not.
 //
-//        A(s) = sum_h w(h) cos( psi_g(h) - 2*pi*k_g(h).s )
-//             = Re{ sum_k C[k] exp(-2*pi*i*k.s) }     with C[k] = sum w e^{i psi}
+//  Our map is displaced by an unknown s (rho_s(x) = rho(x - s)), so its
+//  phases carry an extra -2*pi*h.s. Writing psi_g(h) = phi(hR) - phi(h) -
+//  2*pi*h.t and k_g(h) = hR - h (an integer vector), psi_g(h) = -2*pi*k_g.s,
+//  and the agreement for a trial shift s' is
 //
-//  which is a single forward FFT of C. One transform therefore scores EVERY
-//  origin on the grid at once.
+//        A(s') = sum_h w(h) cos( psi_g(h) + 2*pi*k_g(h).s' )
+//              = Re{ sum_k C[k] exp(+2*pi*i*k.s') }    with C[k] = sum w e^{i psi}
+//
+//  A forward FFT of C evaluates this at s' = -m/N, so one transform scores
+//  EVERY origin on the grid at once; its maximum sits at m/N = -s.
 // ===========================================================================
 
 function signedIndex(m, N) { return m > N / 2 ? m - N : m; }
@@ -2597,9 +2603,10 @@ function findOriginShift(re, im, N, symops, opts) {
                     const mag2 = Math.sqrt(c * c + d * d);
                     if (mag2 < cut) continue;
                     
+                    // conj(F(h)) F(hR) exp(-i delta): F(hR) = F(h) exp(+i delta), see above
                     const delta = 2 * Math.PI * (hh * t[0] + hk * t[1] + hl * t[2]);
                     const cosD = Math.cos(delta);
-                    const sinD = Math.sin(delta);
+                    const sinD = -Math.sin(delta);
                     
                     const dot = a * c + b * d;
                     const cross = a * d - b * c;

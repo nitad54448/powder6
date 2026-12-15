@@ -350,7 +350,7 @@
         if(kind==2u){pk.hg=left.x;pk.hl=left.y;pk.hgr=right.x;pk.hlr=right.y;width=max(fwhm(left.x,left.y),fwhm(right.x,right.y));pk.cl=mixing(eta,left.x,left.y);pk.clr=mixing(eta,right.x,right.y);}
         else{if(kind==3u){let r=w.y/width;eta=clamp(1.36603*r-0.47719*r*r+0.11116*r*r*r,0.0,1.0);pk.hg=width;pk.hl=width;}pk.cl=mixing(eta,pk.hg,pk.hl);pk.hgr=pk.hg;pk.hlr=pk.hl;pk.clr=pk.cl;}
         pk.area=0.5*(pk.cl*LAREA*pk.hl+(1.0-pk.cl)*GAREA*pk.hg+pk.clr*LAREA*pk.hlr+(1.0-pk.clr)*GAREA*pk.hgr);
-        if(kind==3u && tc>=0.1 && tc<180.0){pk.asym=asym0;}pk.radius=min(WINDOW_MAX,(WINDOW_G+(WINDOW_L-WINDOW_G)*eta)*max(0.01,width)*select(1.0,2.0,pk.asym!=0.0));pk.pedestal=max(raw(pk.radius,pk),raw(-pk.radius,pk));if(kind==3u && pk.asym!=0.0){pk.area+=asymArea(pk,width);}return pk;
+        if(kind==3u && tc>=0.1 && tc<180.0){pk.asym=asym0;}let base=(WINDOW_G+(WINDOW_L-WINDOW_G)*eta)*max(0.01,width);pk.radius=min(WINDOW_MAX,base/(1.0-min(0.5,abs(pk.asym)*base)));pk.pedestal=max(raw(pk.radius,pk),raw(-pk.radius,pk));if(kind==3u && pk.asym!=0.0){pk.area+=asymArea(pk,width);}return pk;
     }
     fn shift(t:f32,disp:f32,transp:f32)->f32{let theta=t*RAD*0.5;if(abs(theta-PI*0.5)<1e-6){return 0.0;}return (-disp*0.001*cos(theta)+transp*sin(2.0*theta))/RAD;}
     fn lp(t:f32,k:f32)->f32{if(t<=0.0 || t>=180.0){return 1.0;}let th=t*RAD*0.5;let s=sin(th);let c=cos(th);if(s<1e-6 || c<1e-6){return 1.0;}return (1.0+k*sq(cos(t*RAD)))/((1.0+k)*s*s*c);}

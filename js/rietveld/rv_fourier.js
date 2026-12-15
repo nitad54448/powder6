@@ -63,6 +63,8 @@ RV.fourier = (function(){
     var an=St.anomalousFor(ds,[ph.key]);
     if(an.error)return 'Anomalous scattering: '+an.error;
     if(an.enabled && Object.keys(an.map).length)return 'Fourier maps do not support anomalous scattering. Disable that correction and refit WPPF before computing a map.';
+    // intensities of values since changed (cell, zero, profile...): the same test as charge flipping and the Wyckoff search
+    var old=RV.solve&&RV.solve.staleNote?RV.solve.staleNote():'';if(old)return old;
     return '';
   }
   function sync(){var b=$('[data-fo="run"]');if(b)ui.able(b,blocker());}

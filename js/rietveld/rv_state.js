@@ -255,8 +255,12 @@ RV.state = (function () {
   function resolveFileSG(sgIn, cell) {
     if (typeof SG_ENGINE === 'undefined' || !globalThis.SG_DATABASE || !sgIn) return null;
     var norm = function (s) { return String(s || '').replace(/\s+/g, '').toUpperCase(); };
-    var sym = String(sgIn.symbol || '').trim().replace(/\s+Z$/i, ' :2').replace(/\s+S$/i, ' :1').replace(/\s+H$/i, ' :H');
-    var shortOf = function (s) { var t = String(s || '').replace(/:\w+$/, '').trim(); if (!/\s/.test(t)) return norm(t); var p = t.split(/\s+/); return [p[0]].concat(p.slice(1).filter(function (q) { return q !== '1'; })).join('').toUpperCase(); };
+    var sym = String(sgIn.symbol || '').trim().replace(/\s+Z$/i, ' :2').replace(/\s+S$/i, ' :1').replace(/\s+H$/i, ' :H').replace(/\s+R$/i, ' :R');
+    // the short symbol: "P 1 21/c 1" and, for a monoclinic group, the database's "P121/c1", "P1121/a", "P21/b11" -> P21/C.
+    // A compact monoclinic symbol is read as its lattice and three parts (1, 2, 21, 2/m, 21/c, m, c...): P1121 is 1 1 21 and
+    // P1211 is 1 21 1, which no pattern on the 1s at its ends can tell apart.
+    var part = '(21\\/[A-Z]|2\\/[A-Z]|21|2|[A-Z]|1)', parts = new RegExp('^([PABCIF])' + part + part + part + '$', 'i');
+    var mono = false, shortOf = function (s) { var t = String(s || '').replace(/:\w+$/, '').trim(), p; if (!/\s/.test(t)) { p = mono ? parts.exec(t) : null; if (!p) return norm(t); p = p.slice(1); } else p = t.split(/\s+/); return [p[0]].concat(p.slice(1).filter(function (q) { return q !== '1'; })).join('').toUpperCase(); };
     var wantSym = norm(sym), wantHall = norm(sgIn.hall), number = Number.isFinite(sgIn.number) ? sgIn.number : null;
     try {
       if (number === null) { var r0 = (wantHall && SG_ENGINE.resolve(sgIn.hall)) || (wantSym && SG_ENGINE.resolve(sym)) || null; if (r0) number = r0.number; }
@@ -265,17 +269,24 @@ RV.state = (function () {
       if (!settings.length) return null;
       var rec = (wantHall && settings.filter(function (r) { return norm(r.hall) === wantHall; })[0]) || (wantSym && settings.filter(function (r) { return norm(r.symbol) === wantSym; })[0]);
       if (rec) return fromRecord(rec, 'exact');
-      var cands = wantSym ? settings.filter(function (r) { return shortOf(r.symbol) === shortOf(sym); }) : [];
+      mono = settings[0].system === 'monoclinic';
+      var cands = wantSym ? settings.filter(function (r) { return shortOf(r.symbol) === shortOf(sym); }) : [], named = cands.length > 0, definite = false;
       if (!cands.length) cands = settings;
-      if (cands.length > 1 && cands[0].system === 'monoclinic') {
+      if (mono) {
         var off = cell ? ['alpha', 'beta', 'gamma'].filter(function (k) { return Number.isFinite(cell[k]) && Math.abs(cell[k] - 90) > 1e-3; }) : [];
         var axis = off.length === 1 ? { alpha: 'a', beta: 'b', gamma: 'c' }[off[0]] : 'b';
-        var onAxis = cands.filter(function (r) { var m = /^-?([abc])/i.exec(r.setting_description || ''); return (m ? m[1].toLowerCase() : 'b') === axis; });
+        var isOn = function (r) { var m = /^-?([abc])/i.exec(r.setting_description || ''); return (m ? m[1].toLowerCase() : 'b') === axis; };
+        var onAxis = cands.filter(isOn), fromNamed = onAxis.length > 0;
+        // a symbol that names no setting on the cell's oblique axis ("P 21/c" with gamma oblique): the cell decides, among
+        // that axis's settings, and the result stays approximate
+        if (!onAxis.length) onAxis = settings.filter(isOn);
         if (onAxis.length) cands = onAxis;
+        // a short symbol ("P 21/c") with the oblique angle of the cell names one setting: that one, exactly
+        definite = named && fromNamed && off.length === 1 && onAxis.length === 1;
       }
       var primary = SG_ENGINE.resolve(number);
       rec = cands.filter(function (r) { return primary && norm(r.hall) === norm(primary.hall); })[0] || cands[0];
-      return fromRecord(rec, wantSym || wantHall ? 'approximate' : 'number only');
+      return fromRecord(rec, definite ? 'exact' : wantSym || wantHall ? 'approximate' : 'number only');
     } catch (e) { return null; }
   }
   function fromRecord(rec, how) {
@@ -447,7 +458,16 @@ RV.state = (function () {
     ds.p = np; ds.fit = nf; ds.esd = ne;
     syncSites(ds);
   }
-  function pruneLinks() { if (!Array.isArray(S.parameterLinks) || !S.parameterLinks.length) return; S.parameterLinks = S.parameterLinks.filter(function (l) { if (!l || !l.source || !l.target) return false; var sd = byId(l.source.datasetId), td = byId(l.target.datasetId); return !!(sd && td && own(sd.p, l.source.name) && own(td.p, l.target.name) && isVariable(l.source.name) && isVariable(l.target.name)); }); } function remapAll() { S.datasets.forEach(function (ds) { remap(ds); ds.ints = null; invalidate(ds); }); pruneLinks(); }
+  // links whose dataset or parameter is gone are dropped; returns how many
+  function pruneLinks() { if (!Array.isArray(S.parameterLinks) || !S.parameterLinks.length) return 0; var before = S.parameterLinks.length; S.parameterLinks = S.parameterLinks.filter(function (l) { if (!l || !l.source || !l.target) return false; var sd = byId(l.source.datasetId), td = byId(l.target.datasetId); return !!(sd && td && own(sd.p, l.source.name) && own(td.p, l.target.name) && isVariable(l.source.name) && isVariable(l.target.name)); }); return before - S.parameterLinks.length; }
+  // the links kept with the other methods (S.calculationOptions[m].parameterLinks) follow deletions and renames too:
+  // gone(datasetId, name) drops a link that names one; rename(name) returns its new name
+  function storedLinks(fn) { Object.keys(S.calculationOptions || {}).forEach(function (m) { var o = S.calculationOptions[m]; if (o && Array.isArray(o.parameterLinks)) o.parameterLinks = fn(o.parameterLinks); }); }
+  function dropStoredLinks(gone) { storedLinks(function (list) { return list.filter(function (l) { return !!(l && l.source && l.target) && !gone(l.source.datasetId, l.source.name) && !gone(l.target.datasetId, l.target.name); }); }); }
+  function renameStored(from, to) { function re(n) { return typeof n === 'string' && n.indexOf(from) === 0 ? to + n.slice(from.length) : n; }
+    storedLinks(function (list) { return list.map(function (l) { return l && l.source && l.target ? Object.assign({}, l, { source: Object.assign({}, l.source, { name: re(l.source.name) }), target: Object.assign({}, l.target, { name: re(l.target.name) }) }) : l; }); });
+    Object.keys(S.calculationOptions || {}).forEach(function (m) { var o = S.calculationOptions[m]; if (o) { renameKeys(o.shared, from, to); renameKeys(o.limits, from, to); } }); }
+  function remapAll() { S.datasets.forEach(function (ds) { remap(ds); ds.ints = null; invalidate(ds); }); pruneLinks(); }
 
   // ---------------------------------------------------------------- shared flags and limits
   function shareable(name) { var k = C.classify(name).kind; return k === 'cell' || k === 'atom' || k === 'po' || k === 'profile' || k === 'zero' || k === 'disp' || k === 'transp' || k === 'instrument'; }
@@ -626,6 +646,10 @@ RV.state = (function () {
     var set = new Set(ids);
     S.datasets = S.datasets.filter(function (d) { return !set.has(d.id); });
     ids.forEach(function (id) { S.sel.delete(id); });
+    // a link to or from a deleted dataset leads nowhere: dropped here and in the links kept for the other methods
+    dropStoredLinks(function (id) { return set.has(id); });
+    var gone = pruneLinks();
+    if (gone) RV.ui.log(gone + ' parameter link' + (gone === 1 ? '' : 's') + ' of the deleted dataset' + (ids.length === 1 ? '' : 's') + ' removed.', 'warn');
     RV.bus.emit('datasets'); RV.bus.emit('selection');
   }
   function rename(id, name) { var d = byId(id); if (d && name) { d.name = name; RV.bus.emit('datasets'); } }
@@ -883,6 +907,7 @@ RV.state = (function () {
     });
     if (S.phaseSel === key) S.phaseSel = S.phases.length ? S.phases[0].key : null;
     S.version++;
+    dropStoredLinks(function (id, n) { return String(n).indexOf(key + '.') === 0; });
     remapAll();
     RV.bus.emit('phases'); RV.bus.emit('phaseSel'); RV.bus.emit('params', {});
   }
@@ -917,7 +942,7 @@ RV.state = (function () {
     ph.atoms.forEach(function (a) { if (a.label === oldLabel) a.label = label; });
     (ph.constraints || []).forEach(function(c){c.atoms=c.atoms.map(function(a){return a===oldLabel?label:a;});});
     if(ph.restraints && ph.restraints.text)ph.restraints.text=AtomRestraints.relabel(before,ph.restraints.text,oldLabel,label); (S.parameterLinks || []).forEach(function (l) { if (l.source && l.source.name.indexOf(from) === 0) l.source.name = to + l.source.name.slice(from.length); if (l.target && l.target.name.indexOf(from) === 0) l.target.name = to + l.target.name.slice(from.length); });
-    [ph.v, ph.fit, S.shared, S.limits].forEach(function (m) { renameKeys(m, from, to); });
+    [ph.v, ph.fit, S.shared, S.limits].forEach(function (m) { renameKeys(m, from, to); }); renameStored(from, to);
     S.datasets.forEach(function (ds) { [ds.p, ds.fit, ds.esd, ds.mem, ds.apart].forEach(function (m) { renameKeys(m, from, to); });Object.keys(ds.calculations || {}).forEach(function(k){var bank=ds.calculations[k];[bank.p,bank.fit,bank.esd,bank.apart].forEach(function(m){if(m)renameKeys(m,from,to);});bank.stats=null;bank.ints=null;}); });
     phaseChanged(ph);
     return label;
@@ -927,6 +952,7 @@ RV.state = (function () {
     ph.atoms = ph.atoms.filter(function (a) { return a.label !== label; });
     var gone=[];ph.constraints=AtomicConstraints.withoutAtom(ph.constraints || [],label,gone);
     if(gone.length){gone.forEach(function(t){RV.ui.log('Atomic constraints of '+ph.name+': '+t+' dropped, its total no longer applies without '+label+'.','warn');});RV.ui.toast(gone.length+' constraint equation'+(gone.length===1?'':'s')+' of '+ph.name+' dropped with '+label+': re-enter '+(gone.length===1?'it':'them')+' for the remaining atoms if wanted (see the Log).','warn');}
+    dropStoredLinks(function(id,n){return String(n).indexOf(ph.key+'.'+label+'.')===0;});
     var switched = false;
     phaseChanged(ph);
     return switched;
@@ -943,7 +969,7 @@ RV.state = (function () {
     S.datasets.forEach(function (ds) { Object.keys(ds.calculations || {}).forEach(function (m) {
       var b = ds.calculations[m]; [b.p, b.fit, b.esd].forEach(drop); b.stats = null; b.ints = null;
     }); });
-    ph.atoms = [];ph.constraints=[]; S.parameterLinks = S.parameterLinks.filter(function (l) { return !mine(l.source.name) && !mine(l.target.name); });
+    ph.atoms = [];ph.constraints=[]; S.parameterLinks = S.parameterLinks.filter(function (l) { return !mine(l.source.name) && !mine(l.target.name); }); dropStoredLinks(function (id, n) { return mine(n); });
     var used = new Set(), c = cell || cellOf(ph, ph.v);
     atoms.forEach(function (a) { addAtomTo(ph, a, c, used); });
     S.datasets.forEach(function (ds) { ds.stats = null; ds.esd = {}; });
@@ -1018,7 +1044,7 @@ RV.state = (function () {
       Object.keys(ds.calculations || {}).forEach(function (m) { var b = ds.calculations[m]; [b.p, b.fit, b.esd].forEach(drop); b.stats = null; b.ints = null; b.esd = {}; });
     });
     var links = S.parameterLinks.length;
-    S.parameterLinks = S.parameterLinks.filter(function (l) { return !mine(l.source.name) && !mine(l.target.name); });
+    S.parameterLinks = S.parameterLinks.filter(function (l) { return !mine(l.source.name) && !mine(l.target.name); }); dropStoredLinks(function (id, n) { return mine(n); });
     var constraints = (ph.constraints || []).length;
     // the new group
     ph.sg = { number: sg.number, symbol: sg.symbol, hall: sg.hall, system: sg.system, laue: sg.laue, setting: sg.setting, uniqueAxis: sg.uniqueAxis };
@@ -1421,7 +1447,7 @@ RV.state = (function () {
     S.shared = Object.assign({}, opts ? opts.shared : S.shared);
     if (opts) {
       S.disabledPhases=(opts.disabledPhases || []).slice();S.parameterLinks=cloneCalculation(opts.parameterLinks || []);
-      S.limits={};Object.keys(opts.limits || {}).forEach(function(k){S.limits[k]=opts.limits[k].map(function(v){return v==='inf'?Infinity:v==='-inf'?-Infinity:v;});});
+      S.limits=parseLimits(opts.limits);
       if(opts.weight)S.settings.weight=opts.weight;
       restoreRefinementOptions(opts.refinement || {algorithm:'lm'});
       store('fitmode', opts.fitmode === 'global' ? 'global' : 'single');
@@ -1444,6 +1470,9 @@ RV.state = (function () {
       if (!b && !d.sim) newR.forEach(function (k) { if (d.phases.indexOf(k) >= 0) estimateScales(d, k); });
     });
     normalizeBackgrounds(backgroundType());
+    // the links kept with this method may name a dataset, phase or atom that went away while another method was shown
+    var gone = pruneLinks();
+    if (gone) RV.ui.log(gone + ' parameter link' + (gone === 1 ? '' : 's') + ' of ' + methodLabel(m) + ' removed: ' + (gone === 1 ? 'it names' : 'they name') + ' a dataset or parameter that is gone.', 'warn');
     // A link may read another dataset: validate caches only once all method
     // values are restored. Calibration imports can also edit inactive banks.
     S.datasets.forEach(function(d){
@@ -1458,6 +1487,63 @@ RV.state = (function () {
 
   // ---------------------------------------------------------------- project files
   var PROJECT = 'powder6-project', PROJECT_V1 = 'powder5-rietveld-project';
+  // limits as a project writes them ('inf' / '-inf' for the open ends), read into numbers; a pair that is not lo < hi is left out
+  function parseLimits(src) {
+    var out = {};
+    if (src && typeof src === 'object' && !Array.isArray(src)) Object.keys(src).forEach(function (n) {
+      var L = src[n];
+      if (!Array.isArray(L) || L.length !== 2) return;
+      var lo = L[0] === '-inf' || L[0] === -Infinity ? -Infinity : Number(L[0]), hi = L[1] === 'inf' || L[1] === Infinity ? Infinity : Number(L[1]);
+      if (lo < hi) out[n] = [lo, hi];
+    });
+    return out;
+  }
+  function limitsOut(L) { var o = {}; Object.keys(L).forEach(function (k) { o[k] = L[k].map(function (v) { return v === Infinity ? 'inf' : v === -Infinity ? '-inf' : v; }); }); return o; }
+  function validLink(l) { return !!l && typeof l === 'object' && !!l.source && !!l.target && Number.isInteger(l.source.datasetId) && Number.isInteger(l.target.datasetId) && typeof l.source.name === 'string' && typeof l.target.name === 'string' && Number.isFinite(l.factor) && l.factor !== 0 && Number.isFinite(l.offset || 0); }
+  /* The options a project keeps for each method (what saveCalculation writes), checked as the project's own are: a value
+     that would not work is left out and named in warnings, so switching to that method later cannot fail half way. */
+  function cleanCalculationOptions(src, warnings) {
+    var out = {};
+    if (src == null) return out;
+    if (typeof src !== 'object' || Array.isArray(src)) { warnings.push('the saved method options are not readable and were left out'); return out; }
+    Object.keys(src).forEach(function (m) {
+      var o = src[m], c = {}, bad = [];
+      if (C.METHODS.indexOf(m) < 0) { warnings.push('options of an unknown method "' + m + '" were left out'); return; }
+      if (!o || typeof o !== 'object' || Array.isArray(o)) { warnings.push('the options of ' + methodLabel(m) + ' are not readable and were left out'); return; }
+      if (o.refinement != null) { if (o.refinement && typeof o.refinement === 'object' && !Array.isArray(o.refinement)) { c.refinement = {}; REFINEMENT_KEYS.forEach(function (k) { if (o.refinement[k] != null) { if (validSetting(k, o.refinement[k])) c.refinement[k] = o.refinement[k]; else bad.push('refinement ' + k); } }); } else bad.push('refinement'); }
+      if (o.shared != null) { if (typeof o.shared === 'object' && !Array.isArray(o.shared)) { c.shared = {}; Object.keys(o.shared).forEach(function (k) { c.shared[k] = !!o.shared[k]; }); } else bad.push('sharing'); }
+      if (o.limits != null) { var L = parseLimits(o.limits); if (typeof o.limits !== 'object' || Array.isArray(o.limits)) bad.push('limits'); else Object.keys(o.limits).forEach(function (k) { if (!L[k]) bad.push('limits of ' + k); }); c.limits = limitsOut(L); }
+      if (o.parameterLinks != null) { if (Array.isArray(o.parameterLinks)) { c.parameterLinks = o.parameterLinks.filter(validLink).map(cloneCalculation); if (c.parameterLinks.length < o.parameterLinks.length) bad.push((o.parameterLinks.length - c.parameterLinks.length) + ' parameter link(s)'); } else bad.push('parameter links'); }
+      if (o.disabledPhases != null) { if (Array.isArray(o.disabledPhases) && o.disabledPhases.every(function (k) { return typeof k === 'string'; })) c.disabledPhases = o.disabledPhases.slice(); else bad.push('phase inclusion'); }
+      ['weight', 'maxIter', 'tol'].forEach(function (k) { if (o[k] != null) { if (validSetting(k, o[k])) c[k] = o[k]; else bad.push(k); } });
+      if (o.fitmode != null) { if (o.fitmode === 'global' || o.fitmode === 'single') c.fitmode = o.fitmode; else bad.push('fit mode'); }
+      if (bad.length) warnings.push('options of ' + methodLabel(m) + ' left out: ' + bad.join(', '));
+      out[m] = c;
+    });
+    return out;
+  }
+  /* The highest dataset id a document names anywhere: its datasets, the datasets of its calculation history (and the
+     fixed sources they depend on), parameter links (also those kept per method), global-fit summaries and the
+     structure solutions. New datasets are numbered above it, so a deleted dataset's id is never given to another
+     pattern that a History record or a link would then mistake for it. */
+  function highestDatasetId(doc) {
+    var top = 0;
+    function see(v) { if (Number.isSafeInteger(v) && v > top) top = v; }
+    function walk(o, depth) {
+      if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || depth > 64) return;
+      if (Array.isArray(o)) { if (o.length && o[0] !== null && typeof o[0] === 'object') o.forEach(function (x) { walk(x, depth + 1); }); return; }
+      Object.keys(o).forEach(function (k) { var v = o[k]; if (k === 'dsId' || k === 'datasetId') see(v); else if (k === 'datasetIds' && Array.isArray(v)) v.forEach(see); else walk(v, depth + 1); });
+    }
+    walk(doc, 0);
+    (Array.isArray(doc && doc.datasets) ? doc.datasets : []).forEach(function (d) { if (d) see(d.id); });
+    var fh = doc && doc.fitHistory;
+    if (fh && Array.isArray(fh.records)) fh.records.forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      [].concat(Array.isArray(r.datasets) ? r.datasets : [], Array.isArray(r.dependencies) ? r.dependencies : [], Array.isArray(r.refined) ? r.refined : []).forEach(function (d) { if (d) see(d.id); });
+      if (Array.isArray(r.targets)) r.targets.forEach(see);
+    });
+    return top;
+  }
   function numOut(v) { return Number.isFinite(v) ? v : null; }
   function mapOut(m) { var o = {}; Object.keys(m || {}).forEach(function (k) { o[k] = typeof m[k] === 'number' ? numOut(m[k]) : m[k]; }); return o; }
   function projectJSON(log, opts) {
@@ -1549,19 +1635,14 @@ RV.state = (function () {
                sim: isObj(r.sim) ? r.sim : null, calculations: cleanCalculations(r.calculations),
                mem: isObj(r.mem) ? Object.keys(r.mem).reduce(function (o, n) { var e = r.mem[n]; if (Array.isArray(e) && typeof e[0] === 'number' && isFinite(e[0])) o[n] = [e[0], !!e[1]]; return o; }, {}) : null };
     });
-    var limits = {};
-    if (isObj(doc.limits)) Object.keys(doc.limits).forEach(function (n) {
-      var L = doc.limits[n];
-      if (!Array.isArray(L) || L.length !== 2) return;
-      var lo = L[0] === '-inf' ? -Infinity : Number(L[0]), hi = L[1] === 'inf' ? Infinity : Number(L[1]);
-      if (lo < hi) limits[n] = [lo, hi];
-    });
+    var limits = parseLimits(doc.limits), warnings = [];
     var KINDS = ['info', 'ok', 'warn', 'err', 'cmd'];
     if(doc.disabledPhases!=null && (!Array.isArray(doc.disabledPhases) || doc.disabledPhases.some(function(k){return typeof k!=='string';})))bad('method phase inclusion');
-    if(doc.parameterLinks!=null && (!Array.isArray(doc.parameterLinks) || doc.parameterLinks.some(function(l){return !l || !l.source || !l.target || !Number.isInteger(l.source.datasetId) || !Number.isInteger(l.target.datasetId) || typeof l.source.name!=='string' || typeof l.target.name!=='string' || !Number.isFinite(l.factor) || l.factor===0 || !Number.isFinite(l.offset || 0);})))bad('parameter links');
+    if(doc.parameterLinks!=null && (!Array.isArray(doc.parameterLinks) || doc.parameterLinks.some(function(l){return !validLink(l);})))bad('parameter links');
+    var calculationOptions = cleanCalculationOptions(doc.calculationOptions, warnings);
     var log = (Array.isArray(doc.log) ? doc.log : []).filter(function (e) { return isObj(e) && typeof e.msg === 'string' && typeof e.t === 'string'; })
       .slice(-5000).map(function (e) { return { t: e.t, kind: KINDS.indexOf(e.kind) >= 0 ? e.kind : 'info', msg: e.msg.slice(0, 2000) }; });
-    return { fitmode:doc.fitmode, phaseSelection:doc.phaseSelection, presetDefaults:isObj(doc.presetDefaults)?doc.presetDefaults:{}, calculation: C.METHODS.indexOf(doc.calculation) >= 0 ? doc.calculation : (phases[0] ? phases[0].method : 'lebail'), calculationOptions: isObj(doc.calculationOptions) ? doc.calculationOptions : {}, settings: cleanSettings(doc.settings), shared: isObj(doc.shared) ? doc.shared : {}, limits: limits, phases: phases, raws: raws, log: log, disabledPhases:doc.disabledPhases || [],  parameterLinks:doc.parameterLinks || [],selection:doc.selection,focus:doc.focus,fitHistory:RV.fitHistory?RV.fitHistory.validate(doc.fitHistory,raws.map(function(r){return r.dataKey;}).filter(Boolean)):null };
+    return { fitmode:doc.fitmode, phaseSelection:doc.phaseSelection, presetDefaults:isObj(doc.presetDefaults)?doc.presetDefaults:{}, calculation: C.METHODS.indexOf(doc.calculation) >= 0 ? doc.calculation : (phases[0] ? phases[0].method : 'lebail'), calculationOptions: calculationOptions, warnings: warnings, idCeiling: function () { return highestDatasetId(doc); }, settings: cleanSettings(doc.settings), shared: isObj(doc.shared) ? doc.shared : {}, limits: limits, phases: phases, raws: raws, log: log, disabledPhases:doc.disabledPhases || [],  parameterLinks:doc.parameterLinks || [],selection:doc.selection,focus:doc.focus,fitHistory:RV.fitHistory?RV.fitHistory.validate(doc.fitHistory,raws.map(function(r){return r.dataKey;}).filter(Boolean)):null };
   }
   function commitProject(pj) {
     checkPhaseKeys(pj.phases);
@@ -1577,11 +1658,19 @@ RV.state = (function () {
     S.phaseSel = S.phases.some(function(p){return p.key===pj.phaseSelection;}) ? pj.phaseSelection : S.phases.length ? S.phases[0].key : null;
     S.datasets = []; S.sel.clear(); S.focus = null; S.version++;
     // Saved ids are reserved first: a dataset saved without one (older files) is numbered after all of them, so it can
-    // no longer take the id a later dataset brings with it.
-    S.nextId=1+pj.raws.reduce(function(m,r){return Number.isInteger(r.savedId) && r.savedId>0?Math.max(m,r.savedId):m;},0);
+    // no longer take the id a later dataset brings with it. Every id the document names (History records, links,
+    // solutions: highestDatasetId) is reserved too, and pj.minNextId keeps a History restore from going below the session.
+    S.nextId=1+Math.max(pj.raws.reduce(function(m,r){return Number.isInteger(r.savedId) && r.savedId>0?Math.max(m,r.savedId):m;},0),typeof pj.idCeiling==='function'?pj.idCeiling():0);
+    if(Number.isSafeInteger(pj.minNextId))S.nextId=Math.max(S.nextId,pj.minNextId);
     S.datasets = pj.raws.map(function(r){var d=makeDataset(r);if(Number.isInteger(r.savedId) && r.savedId>0)d.id=r.savedId;return d;});
     normalizeBackgrounds(backgroundType());
     S.disabledPhases=pj.disabledPhases || [];S.parameterLinks=pj.parameterLinks;
+    var dropped=pruneLinks(),warnings=(pj.warnings || []).slice();
+    if(dropped)warnings.push(dropped+' parameter link'+(dropped===1?'':'s')+' naming a dataset or parameter the project does not hold were removed');
+    // pj.holdNotes: the caller (openProject) reports them itself, after the saved Log has replaced the current one
+    pj.notes=warnings;
+    if(!pj.holdNotes){warnings.forEach(function(w){RV.ui.log('Project: '+w+'.','warn');});
+      if(warnings.length)RV.ui.toast('The project was read, but '+warnings.length+' saved setting'+(warnings.length===1?' was':'s were')+' not usable and left out (see the Log).','warn');}
     // Populate the selection before notifying views. They must never observe
     // new instruments with the previous project's dataset selection.
     var selection=Array.isArray(pj.selection)?pj.selection.filter(function(id){return !!byId(id);}):S.datasets.length?[S.datasets[0].id]:[];

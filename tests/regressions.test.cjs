@@ -2414,3 +2414,91 @@ test('a fit worker answers a job whose core throws, so the pool is never left wa
   await self.onmessage({data:{type:'refine',id:7,problem:{}}});
   assert.deepEqual(JSON.parse(JSON.stringify(posted)),[{type:'done',id:7,result:{ok:false,msg:'boom'}}]);
 });
+
+function plainPatterns(names, phases = 1) {
+  const a = app();a.S.calculation = 'lebail';
+  for (let k = 0; k < phases; k++) a.state.addPhase(a.state.makePhase({ name: 'P' + k, sg: a.state.resolveSG(221), cell: { a: 5 + k }, atoms: [] }));
+  const tth = Array.from({ length: 200 }, (_, i) => 20 + i * 0.1), y = tth.map(() => 100);
+  a.state.addDatasets(names.map(name => ({ name, tth, y })));
+  a.byName = name => a.S.datasets.find(d => d.name === name);
+  return a;
+}
+test('deleting the source dataset of a parameter link removes the link, so edits elsewhere still apply', () => {
+  const a = plainPatterns(['A', 'B', 'C']), A = a.byName('A'), B = a.byName('B'), C = a.byName('C');
+  a.S.parameterLinks = [{ id: 'l1', source: { datasetId: A.id, name: 'p1.a' }, target: { datasetId: C.id, name: 'p1.a' }, factor: 1, offset: 0 }];
+  a.S.calculationOptions.wppf = { parameterLinks: plain(a.S.parameterLinks) };
+  a.state.removeDatasets([A.id]);
+  assert.equal(a.S.parameterLinks.length, 0);
+  assert.equal(a.S.calculationOptions.wppf.parameterLinks.length, 0, 'the copy kept for another method is cleaned too');
+  a.messages.length = 0;
+  assert.equal(a.state.setParam('zero', 0.05, [B]), true, JSON.stringify(a.messages));
+  assert.equal(B.p.zero, 0.05);
+});
+test('links kept with another method follow phase deletion and atom renames', () => {
+  const a = plainPatterns(['A', 'B'], 2), [d1, d2] = a.S.datasets;
+  a.S.parameterLinks = [{ id: 'l1', source: { datasetId: d1.id, name: 'p2.a' }, target: { datasetId: d2.id, name: 'p2.a' }, factor: 1, offset: 0 }];
+  assert.equal(a.state.setCalculation('wppf'), true);
+  a.state.removePhase('p2');
+  assert.equal(a.S.parameterLinks.length, 0);
+  assert.equal(a.state.setCalculation('lebail'), true);
+  assert.deepEqual(plain(a.S.parameterLinks), [], 'the Le Bail copy of the link to the deleted phase is gone');
+  a.messages.length = 0;
+  assert.equal(a.state.setParam('zero', 0.02, [d1]), true, JSON.stringify(a.messages));
+  // a stale link restored with a method is pruned when the method is shown
+  a.S.calculationOptions.wppf.parameterLinks = [{ id: 'l2', source: { datasetId: 999, name: 'zero' }, target: { datasetId: d2.id, name: 'zero' }, factor: 1, offset: 0 }];
+  assert.equal(a.state.setCalculation('wppf'), true);
+  assert.deepEqual(plain(a.S.parameterLinks), []);
+  // renaming an atom renames the links kept for the other methods
+  const r = model(), ds = r.ds, other = r.state.makeDataset({ name: 'second', tth: ds.tth, y: ds.y });r.S.datasets.push(other);
+  r.S.calculationOptions.lebail = { parameterLinks: [{ id: 'l3', source: { datasetId: ds.id, name: 'p1.Si1.B' }, target: { datasetId: other.id, name: 'p1.Si1.B' }, factor: 1, offset: 0 }], limits: { 'p1.Si1.B': [0, 2] } };
+  r.state.renameAtom(r.S.phases[0], 'Si1', 'Si9');
+  const kept = r.S.calculationOptions.lebail;
+  assert.deepEqual([kept.parameterLinks[0].source.name, kept.parameterLinks[0].target.name], ['p1.Si9.B', 'p1.Si9.B']);
+  assert.deepEqual(plain(Object.keys(kept.limits)), ['p1.Si9.B']);
+});
+test('a deleted dataset id is never given to a new pattern that History would then replace', () => {
+  const a = plainPatterns(['D1', 'D2', 'D3', 'D4', 'D5']), h = a.context.RV.fitHistory, d3 = a.byName('D3');
+  const ticket = h.begin([d3], false);d3.stats = { ok: true, msg: 'converged', n: 200, chi2: 1, phases: [] };
+  const rec = h.complete(ticket, [d3], false);
+  a.state.removeDatasets(a.S.datasets.filter(d => d.name !== 'D1').map(d => d.id));
+  a.state.commitProject(a.state.prepareProject(JSON.parse(a.state.projectJSON([]))));
+  a.state.addDatasets([{ name: 'NEW-A', tth: d3.tth, y: Array.from(d3.y, v => 2 * v) }]);
+  assert.ok(a.byName('NEW-A').id > d3.id, 'new id ' + a.byName('NEW-A').id + ' above the id of the record ' + d3.id);
+  h.restore(rec.id);
+  assert.deepEqual(plain(a.S.datasets.map(d => d.name).sort()), ['D1', 'D3', 'NEW-A']);
+  // an id already taken by another pattern (a project of an earlier version) is refused, nothing changed
+  a.state.removeDatasets([a.byName('D3').id]);
+  const newA = a.byName('NEW-A'), before = newA.id;newA.id = d3.id;
+  assert.throws(() => h.restore(rec.id), /another pattern/);
+  assert.ok(a.byName('NEW-A'));newA.id = before;
+  // a History restore never lowers the next id below the session's
+  const next = a.S.nextId;h.restore(rec.id);assert.ok(a.S.nextId >= next);
+});
+test('project method options are validated: a bad entry is left out and switching method completes', () => {
+  const a = plainPatterns(['A']), A = a.byName('A');
+  const doc = JSON.parse(a.state.projectJSON([]));
+  doc.calculationOptions.wppf = { limits: { zero: 5, bkg0: ['-inf', 'inf'] }, parameterLinks: [{ source: { datasetId: 'x' } }], maxIter: -3, fitmode: 'global' };
+  doc.calculationOptions.bogus = { limits: {} };
+  a.messages.length = 0;
+  a.state.commitProject(a.state.prepareProject(doc));
+  assert.ok(a.messages.some(m => m.kind === 'warn' && /left out/.test(m.message)), JSON.stringify(a.messages));
+  const kept = a.S.calculationOptions.wppf;
+  assert.deepEqual(plain(kept.limits), { bkg0: ['-inf', 'inf'] });
+  assert.deepEqual(plain(kept.parameterLinks), []);assert.equal(kept.maxIter, undefined);assert.equal(kept.fitmode, 'global');
+  assert.equal(a.S.calculationOptions.bogus, undefined);
+  assert.equal(a.state.setCalculation('wppf'), true);
+  assert.equal(a.S.calculation, 'wppf');assert.deepEqual(plain(Object.keys(a.S.limits)), ['bkg0']);assert.equal(a.S.limits.bkg0[0], -Infinity);assert.equal(a.S.limits.bkg0[1], Infinity);
+  assert.ok(a.byName('A'));assert.equal(A.id, a.byName('A').id);
+});
+test('opening a project reports its unusable settings after the saved Log, and in the closing message', async () => {
+  const a = plainPatterns(['A']), ui = a.context.RV.ui, seq = [], log = ui.log, logLoad = ui.logLoad;
+  const doc = JSON.parse(a.state.projectJSON([]));
+  doc.calculationOptions.wppf = { limits: { zero: 5 } };
+  ui.log = (m, k) => seq.push(['log', m, k]);ui.logLoad = () => seq.push(['logLoad']);
+  try { a.messages.length = 0;await a.context.RV.cmd.openProject(doc); } finally { ui.log = log;ui.logLoad = logLoad; }
+  const loaded = seq.findIndex(e => e[0] === 'logLoad'), note = seq.findIndex(e => e[0] === 'log' && /^Project: .*left out/.test(e[1]));
+  assert.ok(loaded >= 0 && note > loaded, 'the note must follow the saved Log: ' + JSON.stringify(seq));
+  assert.equal(seq.filter(e => e[0] === 'log' && /^Project: /.test(e[1])).length, 1, 'the note is logged once');
+  const last = a.messages[a.messages.length - 1];
+  assert.equal(last.kind, 'warn');assert.match(last.message, /^Opened a project .*left out \(see the Log\)/);
+});

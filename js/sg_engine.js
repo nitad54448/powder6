@@ -104,11 +104,16 @@
     const ALL_STANDARD_SYMBOLS = [];
 
     function pickPrimarySetting(sgEntry) {
-        // Prefer a setting marked 'standard'. For monoclinic, none are; in
-        // that case prefer the 'b' (unique axis b) setting, which is what
-        // the HKL generator assumes. Otherwise fall back to the first.
+        // The setting whose symbol IS the group's standard symbol first
+        // ("P 1 21/c 1" -> P121/c1, "P b a n :1" -> Pban:1). The qualifier
+        // test below alone took the first description starting with "b":
+        // b3 (P121/a1) for 14, b2 (A12/m1) for 12, and "bca" (Pcna:1) for
+        // 50, so a number or a short symbol named another cell choice.
         const settings = (sgEntry.settings || []).filter(s => !isRhombAxesSetting(s));
-        let s = settings.find(x => x.description === 'standard');
+        const full = t => String(t || '').replace(/\s+/g, '').toUpperCase();
+        let s = settings.find(x => full(x.symbol) === full(sgEntry.standard_symbol));
+        if (s) return s;
+        s = settings.find(x => x.description === 'standard');
         if (s) return s;
         // cctbx qualifiers are "b1", "-b2", "c1" and so on -- the letter is
         // the unique axis. The old test was `=== 'b'`, which never matched

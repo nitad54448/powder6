@@ -6,7 +6,7 @@
   const record=(name,extra)=>{results.push({name,pass:true,...extra});out.textContent=JSON.stringify(results,null,2);};
   try{
     const deadline=Date.now()+20000;
-    while(!w.RV?.state.S.sgReady || !w.RV.state.S.tables){if(Date.now()>deadline)throw Error('Startup timed out');await wait(30);}
+    while(!w.RV?.state?.S.sgReady || !w.RV.state.S.tables){if(Date.now()>deadline)throw Error('Startup timed out');await wait(30);}
     const RV=w.RV,St=RV.state,S=St.S,K=w.SGConvert,errors=[];
     w.addEventListener('error',e=>errors.push(e.message));
     w.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));

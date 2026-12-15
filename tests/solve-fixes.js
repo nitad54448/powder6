@@ -110,6 +110,82 @@
     const wy=RV.solve.state.wy;check(wy && wy.sols[0].refinement.R===.07 && wy.stopped && !S.busy,'Refined stopped result not kept');
     record('Stopping the Wyckoff search refines the best structure and tells the user to wait');
 
+    // 4b. A stopped search's assignments that only had the screening are marked and ranked after the fully searched ones
+    const wySite=[{element:'SI',wyckoff:'2i',multiplicity:2,x:.11,y:.2,z:.3}];
+    const runFake=async results=>{
+      w.Worker=function(url){if(!String(url).includes('wyckoff_worker'))return new Orig(url);fake={sent:[],terminate(){},postMessage(job){this.sent.push(job.type);}};return fake;};
+      q('#sv-wy-run').click();await frame();check(RV.solve.state.wyRun,'Wyckoff run did not start: '+q('#sv-wy-run').title);
+      fake.onmessage({data:{type:'wy-structure',results}});await frame();w.Worker=Orig;return RV.solve.state.wy;};
+    let wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},screenedOnly:true,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
+    check(wr.sols[0].z===4 && !wr.sols[0].screenedOnly && wr.sols[1].screenedOnly && wr.pick===0,'A screened-only solution was ranked before the fully searched one: '+JSON.stringify(wr.sols.map(s=>[s.z,!!s.screenedOnly])));
+    const tag=[...q('#sv-wy-sol').querySelectorAll('tbody tr')][1].querySelector('.sub');
+    check(tag && tag.textContent==='screened only' && /stopped before this assignment was fully searched/.test(tag.title) && !q('#sv-wy-sol dl').textContent.includes('Screened only'),'The screened-only row is not marked: '+q('#sv-wy-sol').textContent.slice(0,200));
+    const radio=q('[data-wypick="1"]');radio.checked=true;radio.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
+    check(/Screened only: the search was stopped/.test(q('#sv-wy-sol dl').textContent) && /screened only/.test(q('#sv-wy-sum').textContent),'Picking the screened-only solution does not warn: '+q('#sv-wy-sol dl').textContent);
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,wyckoffResult:{assignment:'SI 2i',candidates:[{assignment:'SI 2i',screenedOnly:true}]}});
+    check(wr.sols.length===1 && wr.sols[0].screenedOnly && /screened only/.test(q('#sv-wy-sol').textContent),'A screened-only winner marked only on its shortlist is not shown as such');
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
+    check(wr.sols[0].z===2 && !/screened only/i.test(q('#sv-wy-sol').textContent),'A result without the field is not shown as before');
+    record('Assignments of a stopped Wyckoff search that were only screened are marked and listed after the fully searched ones');
+
+    // 5. WPPF intensities stay usable after unrelated edits and a rename, and are prepared again after a real change
+    const sv=RV.solve.state,exNote=()=>q('#sv-extract-note').textContent;
+    const until=async(cond,what,ms)=>{const end=Date.now()+(ms||20000);while(!cond()){if(Date.now()>end)throw Error('Timed out: '+what+' | '+exNote());await wait(30);}};
+    St.selectIds([ds.id]);Object.keys(ds.fit).forEach(n=>ds.fit[n]=n==='bkg0');RV.bus.emit('params',{});await RV.cmd.fit();
+    q('#tab-structure').click();await frame();
+    await until(()=>sv.ints && sv.ints.dsId===ds.id && !S.busy,'intensities after the fit');
+    const I0=sv.ints,oldName=ph.name;
+    ph.name='Synthetic Si renamed';RV.bus.emit('phases');RV.bus.emit('params',{});RV.bus.emit('params',{});await frame();await wait(300);await frame();
+    check(sv.ints===I0 && !q('#sv-cf-run').disabled,'An unrelated edit or a rename made the intensities unusable: '+exNote());
+    ph.name=oldName;RV.bus.emit('phases');await frame();
+    St.setFit('zero',!ds.fit.zero,[ds]);await frame();
+    await until(()=>sv.ints && sv.ints!==I0 && !S.busy,'intensities prepared again after a new tick');
+    const I1=sv.ints;St.setFit('zero',!ds.fit.zero,[ds]);await frame();
+    await until(()=>sv.ints && sv.ints!==I1 && !S.busy,'intensities prepared again after the tick is undone');
+    St.setParam('zero',ds.p.zero+.01,[ds]);await frame();
+    check(!sv.ints && /Fit this dataset in WPPF first/.test(exNote()),'A changed value kept the old intensities: '+exNote());
+    record('WPPF intensities survive unrelated edits and a rename, and are prepared again after a real change');
+
+    // 6. With one phase, the dataset chosen under WPPF intensities stays chosen while it holds the phase
+    St.setParam('zero',ds.p.zero-.01,[ds]);
+    const ds2=St.insertDatasets([St.makeDataset({name:'Second pattern',tth:Array.from(ds.tth),y:Array.from(ds.y),inst:{bkgN:1,lambda2:0,ratio:0,resolutionType:'simple_pvoigt'}})],{estimate:false,selectAll:true})[0];
+    Object.keys(ds2.p).forEach(n=>{if(n in ds.p)ds2.p[n]=ds.p[n];ds2.fit[n]=!!ds.fit[n];});
+    St.store('fitmode','single');RV.bus.emit('fitmode');St.selectIds([ds.id,ds2.id]);await RV.cmd.fit();
+    check(ds.stats && ds.stats.ok!==false && ds2.stats && ds2.stats.ok!==false,'The two datasets were not fitted');
+    St.selectIds([ds.id]);await frame();
+    check(sv.dsId===ds.id,'Structure does not start on the first selected dataset: '+sv.dsId);
+    const pickDs=q('#sv-ds');pickDs.value=String(ds2.id);pickDs.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
+    St.selectIds([ds.id,ds2.id]);await frame();St.selectIds([ds.id]);await frame();
+    check(sv.dsId===ds2.id && q('#sv-ds').value===String(ds2.id),'The chosen dataset was replaced by the first selected one: '+sv.dsId);
+    await until(()=>sv.ints && sv.ints.dsId===ds2.id && !S.busy,'intensities of the chosen dataset');
+    St.setPhaseIn([ds2],ph,false);await frame();
+    check(sv.dsId===ds.id,'A dataset without the phase stayed chosen: '+sv.dsId);
+    record('With one phase, the dataset chosen under WPPF intensities stays chosen until it no longer holds the phase');
+
+    // 7. The space-group test belongs to the phase it was run on
+    await until(()=>sv.ints && sv.ints.dsId===ds.id && !S.busy && !q('#solve [data-sv="sgt"]').disabled,'the space-group test to be ready');
+    q('#solve [data-sv="sgt"]').click();
+    await until(()=>sv.sgt && !S.busy,'the space-group test');
+    check(sv.sgt.phaseKey===ph.key && sv.sgt.dsId===ds.id && !sv.sgt.error,'The test does not record its phase: '+(sv.sgt.error || sv.sgt.phaseKey));
+    const saved=RV.solve.archive(false);check(saved.sgt.phaseKey===ph.key,'The saved test lost its phase');
+    const ph2=St.makePhase({name:'Other phase',sg:St.resolveSG(2),cell:{a:6,b:7,c:8,alpha:90,beta:95,gamma:90},atoms:[]});St.addPhase(ph2,[]);await frame();
+    const sgtOut=()=>q('#sv-sgt-out'),hallOf=b=>b.getAttribute('data-sgset').split('|').slice(1).join('|');
+    q('[data-svph="'+ph2.key+'"]').click();await frame();
+    check(!sgtOut().querySelector('.sgt-set') && /last space-group test is of Synthetic Si/.test(sgtOut().textContent),'The test of another phase is offered for '+ph2.name+': '+sgtOut().textContent.slice(0,160));
+    q('[data-svph="'+ph.key+'"]').click();await frame();
+    const chip=[...sgtOut().querySelectorAll('.sgt-set')].find(b=>hallOf(b)!==ph.sg.hall);
+    check(chip,'No other group to choose in the table of '+ph.name);
+    sv.phaseKey=ph2.key;chip.click();await frame();
+    check(ph.sg.hall===hallOf(chip) && ph2.sg.number===2,'The chosen group was not set on the tested phase: '+ph.sg.symbol+' / '+ph2.sg.symbol);
+    RV.solve.restoreArchive(saved);await frame();
+    check(sv.sgt && sv.sgt.phaseKey===ph.key,'Restoring a project lost the phase of the test');
+    const legacy=JSON.parse(JSON.stringify(saved));delete legacy.sgt.phaseKey;RV.solve.restoreArchive(legacy);await frame();
+    q('[data-svph="'+ph.key+'"]').click();await frame();
+    check(sv.sgt && sgtOut().querySelector('.sgt-set'),'A test saved without its phase key is not shown for the phase of its name');
+    St.removePhase(ph2.key);await frame();check(sv.sgt,'Deleting another phase dropped the test');
+    St.removePhase(ph.key);await frame();check(!sv.sgt,'The test of a deleted phase was kept');
+    record('The space-group test is shown and applied only for the phase it was run on, saved with it, and dropped with it');
+
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:String(e && e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

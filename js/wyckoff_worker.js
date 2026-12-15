@@ -406,15 +406,24 @@ function wyDensity(Z, formulaMass, volume) {
  * which assignments exist.
  */
 function wyCoordinationFromWindows(windows) {
-    const coordination = {};
-    for (const w of (windows || [])) {
-        if (!w || !Number.isFinite(w.count) || w.count <= 0) continue;
-        const key = String(w.a).toUpperCase();
-        if (!coordination[key] || w.count > coordination[key].count) {
-            coordination[key] = { count: w.count, geometry: w.geometry || null };
-        }
-    }
-    return coordination;
+    return coordinationFromWindows(windows);
+}
+
+/**
+ * The order of the per-Z solutions, best first. A refined wR ranks above the
+ * search fitness, which is not on the same scale; and a pick that only had the
+ * screening (screenedOnly: the run was stopped before its full search) ranks
+ * after every fully searched one, whatever its figure.
+ */
+function wySolutionOrder(p, q) {
+    const meritOf = (s) => {
+        const R = s.refinement && Number.isFinite(s.refinement.R) ? s.refinement.R : null;
+        const late = s.screenedOnly ? 2 : 0;
+        if (R !== null) return { tier: late, key: R };
+        return { tier: late + 1, key: Number.isFinite(s.searchCC) ? -s.searchCC : Infinity };
+    };
+    const a = meritOf(p), b = meritOf(q);
+    return (a.tier - b.tier) || (a.key - b.key);
 }
 
 /**
@@ -1448,6 +1457,8 @@ if (constraintBreak) {
             searchSites,
             searchCC: Number.isFinite(best.cc) ? best.cc : null,
             searchScore: Number.isFinite(best.score) ? best.score : null,
+            // The run was stopped before this assignment had its full search: the score is the screening's.
+            screenedOnly: !!best.screenedOnly,
             z: Z
         };
     }
@@ -1595,6 +1606,7 @@ if (constraintBreak) {
             assignment: sol.assignment, searchCC: sol.searchCC, searchScore: sol.searchScore,
             refinement: sol.refinement, sites: sol.sites, searchSites: sol.searchSites,
             ranked: sol.ranked, obsPerParam: sol.obsPerParam, stopped: !!sol.stopped,
+            screenedOnly: !!sol.screenedOnly,
             distanceConstraints: job.distanceConstraints || [] } });
 
         const rTxt = (sol.refinement && Number.isFinite(sol.refinement.R))
@@ -1650,15 +1662,10 @@ if (constraintBreak) {
     //  R is always ranked above one without, rather than the two being mixed
     //  on a common scale that does not exist.
     // ----------------------------------------------------------------------
-    const meritOf = (s) => {
-        const R = s.refinement && Number.isFinite(s.refinement.R) ? s.refinement.R : null;
-        if (R !== null) return { tier: 0, key: R };
-        return { tier: 1, key: Number.isFinite(s.searchCC) ? -s.searchCC : Infinity };
-    };
-    solutions.sort((p, q) => {
-        const a = meritOf(p), b = meritOf(q);
-        return (a.tier - b.tier) || (a.key - b.key);
-    });
+    //  A Z whose pick only had the screening (the run was stopped before its
+    //  full search) ranks after every Z with a fully searched pick: see
+    //  wySolutionOrder().
+    solutions.sort(wySolutionOrder);
 
     if (solutions.length > 1) {
         wySay(`${solutions.length} solutions found. Ranked:`);
@@ -1711,6 +1718,7 @@ if (constraintBreak) {
             sites: s.sites, searchSites: s.searchSites,
             ranked: s.ranked, thin: s.thin, obsPerParam: s.obsPerParam,
             stopped: !!s.stopped,
+            screenedOnly: !!s.screenedOnly,
             distanceConstraints: job.distanceConstraints || []
         })),
         zPlan: zPlan.map(c => ({ Z: c.Z, rho: Number.isFinite(c.rho) ? c.rho : null,

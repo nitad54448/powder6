@@ -313,6 +313,10 @@ const TETRAHEDRAL_AT_FOUR = new Set([
  *   a sulfate tetrahedron has no inversion, so the assignment is impossible
  *   however well it happens to score.
  *
+ * An "at least N" count (req.mode 'atleast', "A B 5+ ...") states neither the
+ * parity nor the shape: any larger, even count is allowed, so only a DECLARED
+ * shape can exclude a site for it.
+ *
  * Returns null when compatible, or a short reason string when not.
  */
 function coordinationCompatible(w, element, req, symOps) {
@@ -321,13 +325,14 @@ function coordinationCompatible(w, element, req, symOps) {
     if (!siteHasInversion(w, symOps)) return null;
 
     const label = `${w.multiplicity}${w.letter}`;
-    if (req.count % 2 === 1) {
+    const atLeast = req.mode === 'atleast';
+    if (!atLeast && req.count % 2 === 1) {
         return `${element} needs ${req.count} neighbours, an odd number, but ${label} ` +
                `has an inversion centre, which pairs every neighbour with an antipode.`;
     }
 
     let geom = req.geometry ? String(req.geometry).toLowerCase() : null;
-    if (!geom && req.count === 4 &&
+    if (!geom && !atLeast && req.count === 4 &&
         TETRAHEDRAL_AT_FOUR.has(String(element).toUpperCase())) {
         geom = 'tetrahedral';
     }
@@ -336,6 +341,37 @@ function coordinationCompatible(w, element, req, symOps) {
                `centre, which no ${geom} arrangement has.`;
     }
     return null;
+}
+
+/**
+ * The coordination each centre element has to have, read off the distance
+ * windows ({a, b, count, countMode, geometry}): one requirement per element,
+ * { count, geometry, mode }, for coordinationCompatible().
+ *
+ * Shared by the search (runWyckoffSearch) and the worker's Z pre-filter, so
+ * the two agree about which assignments exist. When several counted rules
+ * name one centre, the one that can exclude the most is kept: an exact odd
+ * count, then a declared non-centrosymmetric shape, then an exact count of
+ * four (a tetrahedron for the classic formers), then the largest count. An
+ * "at least" count excludes nothing by parity, so it never displaces an exact
+ * one that does.
+ */
+function coordinationFromWindows(windows) {
+    const power = r => (r.mode !== 'atleast' && r.count % 2 === 1) ? 3
+        : (r.geometry && NON_CENTROSYMMETRIC_GEOMETRY.has(String(r.geometry).toLowerCase())) ? 2
+        : (r.mode !== 'atleast' && r.count === 4) ? 1 : 0;
+    const coordination = {};
+    for (const w of (windows || [])) {
+        if (!w || !Number.isFinite(w.count) || w.count <= 0) continue;
+        const key = String(w.a).toUpperCase();
+        const req = { count: w.count, geometry: w.geometry || null,
+                      mode: w.countMode === 'atleast' ? 'atleast' : 'exact' };
+        const cur = coordination[key];
+        if (!cur || power(req) > power(cur) || (power(req) === power(cur) && req.count > cur.count)) {
+            coordination[key] = req;
+        }
+    }
+    return coordination;
 }
 
 /**
@@ -443,7 +479,7 @@ function enumerateAssignments(wyckoff, demand, options = {}) {
             const why = (lost[0] || excludedFor[e][0]).why.replace(/^\S+/, elName).replace(/ but \S+ has /, ' but these positions have ');
             return { assignments: [], siteSymmetryExcluded: excluded, coordinationConflict: el, error:
                 `No Wyckoff assignment gives ${demand[e].count} ${elName} atoms per cell with the ` +
-                `coordination stated for ${elName} (${req.count} neighbour${req.count === 1 ? '' : 's'}` +
+                `coordination stated for ${elName} (${req.count}${req.mode === 'atleast' ? ' or more' : ''} neighbour${req.count === 1 && req.mode !== 'atleast' ? '' : 's'}` +
                 `${req.geometry ? ', ' + req.geometry : ''}). Site symmetry excludes ` +
                 `${lost.map(x => x.label).join(', ')}: ${why} ` +
                 `Check the distance constraint for ${elName}: the number after the two elements is ` +
@@ -1330,7 +1366,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = { SHARKO_WYCKOFF_ASSIGN_VERSION,
         WY_MAX_SITES, WY_MAX_ELEM, WY_MAX_OPS, WY_MAX_RULES, WY_MAX_COORD_SLOTS,
         wyckoffFreedom, wyckoffProjector, projectOnto, wyckoffShift,
-        siteStabilizer, siteHasInversion, coordinationCompatible,
+        siteStabilizer, siteHasInversion, coordinationCompatible, coordinationFromWindows,
         enumerateAssignments, rankAssignments, buildAssignmentTables,
         normalizerPermutations, dedupeEquivalentAssignments,
         projectSites, allocateWaves, assignmentsPerWave, weightedAssign, pruneAssignments,

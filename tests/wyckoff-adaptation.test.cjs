@@ -78,3 +78,63 @@ test('the worker seeds the search from the job and reports it; a job without a s
   assert.equal((await worker.runWyckoffFromIntensities({},[],{targetComposition:'C',swarmRestarts:1})).seed,null);
   assert.equal((await worker.runWyckoffFromIntensities({},[],{targetComposition:'C',swarmRestarts:1,seed:'424242'})).seed,null,'a seed that is not a number is not used');
 });
+
+// Coordination filter, fixed-point waves, and the constraint Helper.
+const WA=require('../js/wyckoff_assign.js');
+const DR=require('../js/distance_rules.js');
+const SG=require('../sg/all.json').space_groups;
+function enumerate(num,demand,rules){
+  const st=SG[num].settings[0],windows=DR.parse(rules,WY_LIMITS.geometries).windows;
+  return WA.enumerateAssignments(st.wyckoff,demand,{coordination:WA.coordinationFromWindows(windows),symOps:st.sym_ops});
+}
+test('an "at least N" coordination is not filtered as an exact count; an exact odd count still is',()=>{
+  const rutile=[{element:'TI',count:2,z:22},{element:'O',count:4,z:8}],stishovite=[{element:'SI',count:2,z:14},{element:'O',count:4,z:8}];
+  for(const rule of ['Ti O 5+ 1.9/2.1','Ti O 3+ 1.9/2.1','Ti O 6 1.9/2.1']){
+    const en=enumerate('136',rutile,rule);
+    assert.ok(!en.error,rule+': '+en.error);
+    assert.ok(en.assignments.some(a=>a.sites.some(s=>s.element==='TI' && s.w.multiplicity===2)),rule+' keeps Ti on 2a/2b');
+  }
+  assert.ok(!enumerate('136',stishovite,'Si O 4+ 1.6/1.9').error,'Si O 4+ admits six-coordinate Si on an inversion centre');
+  assert.match(enumerate('136',stishovite,'Si O 4 1.6/1.9').error,/tetrahedral/,'an exact 4 for Si is still a tetrahedron');
+  assert.match(enumerate('136',rutile,'Ti O 5 1.9/2.1').error,/odd number/);
+  // a declared shape excludes even with "or more"
+  assert.match(enumerate('136',stishovite,'Si O 4+ 1.6/1.9 tetrahedron').error,/tetrahedral/);
+  // several rules on one centre: the exact odd count is the one kept, whatever the order
+  for(const text of ['Ti O 5 1.9/2.1\nTi Ti 2+ 2.8/3.2','Ti Ti 2+ 2.8/3.2\nTi O 5 1.9/2.1']){
+    const c=WA.coordinationFromWindows(DR.parse(text,WY_LIMITS.geometries).windows);
+    assert.deepEqual({...c.TI},{count:5,geometry:null,mode:'exact'});
+  }
+});
+test('a wave of fixed points only (NaCl, CaF2) is scored, not refused as a kernel fault',()=>{
+  for(const demand of [[{element:'NA',count:4,z:11},{element:'CL',count:4,z:17}],[{element:'CA',count:4,z:20},{element:'F',count:8,z:9}]]){
+    const st=SG['225'].settings[0],en=WA.enumerateAssignments(st.wyckoff,demand,{symOps:st.sym_ops});
+    const kept=WA.dedupeEquivalentAssignments(en.assignments,st.wyckoff,st.sym_ops).assignments;
+    assert.equal(kept.length,1);
+    assert.ok(kept[0].sites.every(s=>WA.wyckoffFreedom(s.w)===0),'every site is a fixed point');
+  }
+  const same=new Float32Array(64).fill(0.8125),refl={nGroups:10,nRefl:12};
+  assert.deepEqual({...context.swCheckSpread(same,64,false,refl)},{lo:0.8125,hi:0.8125,finite:64});
+  assert.throws(()=>context.swCheckSpread(same,64,true,refl),/Every chain scored exactly/);
+  assert.throws(()=>context.swCheckSpread(new Float32Array(64).fill(-Infinity),64,false,refl),/no finite fitness/);
+});
+test('the Helper writes a nearest-distance rule from a molecule only when it holds both ways round',()=>{
+  const h=vm.createContext({console});
+  h.RV={state:{S:{}},ui:{esc:x=>x,parseNum:Number},solve:{},bus:{on(){}}};
+  for(const f of ['js/wyckoff_limits.js','js/distance_rules.js','js/molecule_rules.js','js/rietveld/rv_wyhelper.js'])vm.runInContext(read(f),h);
+  // CH3CH2-O-CH2CH2-OH, heavy atoms: every O has a C, the methyl C has no O
+  const chain='6\nchain\nC 0 0 0\nC 1.25 0.85 0\nO 2.5 0 0\nC 3.75 0.85 0\nC 5.0 0 0\nO 6.25 0.85 0';
+  const r=h.RV.wyHelper.moleculeRules(chain,'chain.xyz',['C','O']);
+  assert.doesNotMatch(r.text,/^O C -/m,'"O C -" would also demand an O near every C');
+  assert.match(r.note,/not every C of the molecule has a O neighbour/);
+  // CH3-O-CH2-OH: every C has an O and every O has a C, with unequal counts: the rule is written
+  const both='4\nboth\nC 0 0 0\nO 1.25 0.85 0\nC 2.5 0 0\nO 3.75 0.85 0';
+  assert.match(h.RV.wyHelper.moleculeRules(both,'both.xyz',['C','O']).text,/^O C - /m);
+});
+test('a stopped run ranks fully searched candidates, and fully searched Z picks, before screened-only ones',()=>{
+  const results=[{cc:.97,screenedOnly:true},{cc:.80},{cc:.99,screenedOnly:true},{cc:.85,screenedOnly:false}];
+  assert.deepEqual(results.slice().sort(context.swResultOrder).map(r=>r.cc),[.85,.80,.99,.97]);
+  const w=vm.createContext({console});
+  vm.runInContext(read('js/wyckoff_limits.js'),w);vm.runInContext(read('js/swarm_wyckoff.js'),w);vm.runInContext(read('js/wyckoff_worker.js'),w);
+  const sols=[{z:2,screenedOnly:true,refinement:{R:.05}},{z:4,searchCC:.7},{z:6,refinement:{R:.20}},{z:8,screenedOnly:true,searchCC:.99}];
+  assert.deepEqual(sols.slice().sort(w.wySolutionOrder).map(s=>s.z),[6,4,2,8],'a screening score never beats a searched one');
+});

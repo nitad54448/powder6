@@ -42,3 +42,21 @@ test('a cubic map retains all independent sites before applying its site limit',
   assert.equal(st.error,undefined);assert.equal(st.rawPeakCount,144);assert.equal(st.sites.length,3);
   assert.ok(st.sites.every(s=>s.observedImages===48 && s.multiplicity===48));
 });
+// F(hR) = F(h) exp(+2 pi i h.t) in the worker's convention; the origin search once used the other sign, which a
+// translation of 1/2 hides and one of 1/3 or 1/4 does not (P3_1, P4_1, d glides: wrong origin, smeared map).
+for(const [name,cell,ops,shift] of [
+  ['P3_1',{a:7,b:7,c:9,alpha:90,beta:90,gamma:120},[identity,{r:[0,-1,0,1,-1,0,0,0,1],t:[0,0,1/3]},{r:[-1,1,0,-1,0,0,0,0,1],t:[0,0,2/3]}],[3/16,5/16,0]],
+  ['P4_1',{a:6,b:6,c:12,alpha:90,beta:90,gamma:90},[identity,{r:[-1,0,0,0,-1,0,0,0,1],t:[0,0,.5]},{r:[0,-1,0,1,0,0,0,0,1],t:[0,0,.25]},{r:[0,1,0,-1,0,0,0,0,1],t:[0,0,.75]}],[3/16,5/16,0]]
+])test('the origin search finds a known shift in '+name,async()=>{
+  const N=32,cg=Math.cos(cell.gamma*Math.PI/180),G=[[cell.a*cell.a,cell.a*cell.b*cg,0],[cell.a*cell.b*cg,cell.b*cell.b,0],[0,0,cell.c*cell.c]],map=new Float32Array(N**3);
+  for(const [p,z] of [[[.13,.27,.05],10],[[.31,.07,.21],6],[[.41,.36,.33],4]])for(const op of ops){const q=cf.applyOp(op,p).map((v,i)=>v+shift[i]);
+    for(let l=0;l<N;l++)for(let k=0;k<N;k++)for(let h=0;h<N;h++){const d=cf.fracDistance(G,h/N-q[0],k/N-q[1],l/N-q[2]);if(d<1.5)map[h+k*N+l*N*N]+=z*Math.exp(-d*d/.08);}}
+  const re=Float64Array.from(map),im=new Float64Array(N**3);cf.fft3d(re,im,N,false);
+  const found=cf.findOriginShift(re,im,N,ops,{}),best=found.candidates[0];
+  assert.ok(best.score>.95,'origin score '+best.score);
+  // the origins of P3_1 and P4_1 differ by (0,0,z), and in P4_1 also by (1/2,1/2,0)
+  const dx=best.shift[0]-shift[0],dy=best.shift[1]-shift[1],off=v=>Math.abs(v-Math.round(v));
+  assert.ok(name==='P4_1'?off(2*dx)<1e-9 && off(2*dy)<1e-9 && off(dx-dy)<1e-9:off(dx)<1e-9 && off(dy)<1e-9,'shift '+best.shift);
+  const st=await cf.buildStructure({map,gridSize:N,symops:ops,cell,minPeakSeparation:.5,maxPeaks:10,peakHeightCutoff:.04,originCandidates:4});
+  assert.ok(st.symmetryCorrelation>=.95,'symmetry correlation '+st.symmetryCorrelation);
+});

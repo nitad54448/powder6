@@ -7,7 +7,7 @@
   const q=s=>w.document.querySelector(s),field=k=>q('#dlg [data-key="'+k+'"]');
   const until=async(test,message)=>{const end=Date.now()+8000;while(!test()){if(Date.now()>end)throw Error(message+' | '+q('#dlg')?.textContent);await wait(20);}};
   try{
-    await until(()=>w.RV?.state.S.sgReady && w.RV.state.S.tables,'Startup timed out');
+    await until(()=>w.RV?.state?.S.sgReady && w.RV.state.S.tables,'Startup timed out');
     const RV=w.RV,St=RV.state,S=St.S,K=w.SGConvert,errors=[];
     w.addEventListener('error',e=>errors.push(e.message));
     w.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
@@ -52,7 +52,9 @@
     field('cellTol').dispatchEvent(new w.Event('change',{bubbles:true}));
     await until(()=>q('[data-symmetry-report]')?.textContent.includes('lattice exceeds the selected cell tolerance'),'Cell restriction hid the detected Pnma group');
     check(q('[data-symmetry-report]').textContent.includes('higher than P1'),'Detection was misreported as no higher symmetry');
+    // Convert pressed while the other tolerances are still checked must be answered when they end, not left on "Checking…"
     q('#dlg .btns .primary').click();
+    await until(()=>!q('#dlg').open || q('#status-msg').textContent.includes('larger cell tolerance'),'Convert pressed during the search was never answered');
     check(q('#dlg').open && q('#status-msg').textContent.includes('larger cell tolerance'),'Conversion ignored its cell restriction');
     ds.p[ph.key+'.beta']=90;field('cellTol').value='1';
     field('cellTol').dispatchEvent(new w.Event('change',{bubbles:true}));

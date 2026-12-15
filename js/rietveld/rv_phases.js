@@ -639,7 +639,9 @@ RV.phasesTab = (function () {
         if(!last || last.error){out.innerHTML='<p class="warn">The search failed: '+esc(last && last.error || 'No result from the public WASM engine.')+'</p>';last=null;submitWhenReady=false;return;}
         out.innerHTML=symmetryHTML(p,f,last,sweep);
         var submit=submitWhenReady;submitWhenReady=false;
-        if(submit && last.higher)body.parentElement.querySelector('.btns .primary').click();
+        // Convert pressed during the search is answered now: converted, or told why not (cell tolerance, atoms off the
+        // symmetry, nothing higher), never left on "Checking…"
+        if(submit)body.parentElement.querySelector('.btns .primary').click();
       }).catch(function(e){if(closed || id!==serial || e.name==='AbortError')return;job=null;runningInput=null;last=null;submitWhenReady=false;out.innerHTML='<p class="warn">The search failed: '+esc(e.message)+'</p>';});
     }
     var res = await ui.prompt('Find higher symmetry of ' + ph.name, fields, 'Convert',

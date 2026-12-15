@@ -140,12 +140,15 @@ var FourierMap = (function () {
       fc2[i] = amp2[idx[key]];
       // Extraction uses -1 for an independent reflection, not an overlap ID.
       var groupKey = Number.isInteger(r.group) && r.group >= 0 ? 'g' + r.group : 'r' + i;
-      var g = groups[groupKey] || (groups[groupKey] = { A: 0, W: 0, members: [] });
-      g.A += Math.max(0, r.area); g.W += r.m * r.lp * (fc2[i] + eps); g.members.push(i);
+      var g = groups[groupKey] || (groups[groupKey] = { A: 0, W: 0, W0: 0, members: [] });
+      g.A += Math.max(0, r.area); g.W += r.m * r.lp * (fc2[i] + eps); g.W0 += r.m * r.lp * fc2[i]; g.members.push(i);
     });
-    var sumA = 0, sumW = 0;
-    Object.keys(groups).forEach(function (g) { sumA += groups[g].A; sumW += groups[g].W; });
-    var rbar = sumW > 0 && sumA > 0 ? sumA / sumW : 1, ratio = {};
+    // e shares a group among its members and nothing else: the overall scale is sum A / sum m Lp |Fc|^2. Taken
+    // from the e-weights, it put every Fo about 1 % above Fc, and the difference map of a perfect model was its
+    // Fc map scaled by 1 %, with its heaviest atom as the top positive peak. Every Fc zero: the e-weights.
+    var sumA = 0, sumW = 0, sumW0 = 0;
+    Object.keys(groups).forEach(function (g) { sumA += groups[g].A; sumW += groups[g].W; sumW0 += groups[g].W0; });
+    var rbar = sumA > 0 ? (sumW0 > 0 ? sumA / sumW0 : sumW > 0 ? sumA / sumW : 1) : 1, ratio = {};
     Object.keys(groups).forEach(function (g) { var G = groups[g], q = G.W > 0 ? G.A / G.W / rbar : 1; G.members.forEach(function (i) { ratio[canonical(opts.refl[i].h, opts.refl[i].k, opts.refl[i].l, rots)] = { q: q, i: i }; }); });
     var fo = new Float64Array(hkl.length), known = new Uint8Array(hkl.length), nObs = 0;
     for (n = 0; n < hkl.length; n++) {

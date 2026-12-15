@@ -55,6 +55,29 @@
     ds.inst.anomalousEnabled=false;RV.fourier.sync();
     record('enabled anomalous corrections disable map computation with an explicit reason');
 
+    // a value changed since the extraction (here the zero shift): the map waits for a refit, as charge flipping does
+    // (Structure shown: the intensities are withdrawn; not shown: they stay, and the map checks their values itself)
+    const zero0=ds.p.zero;St.setParam('zero',(zero0||0)+0.01,[ds]);await frame();
+    check(q('[data-fo="run"]').disabled && /values changed|No WPPF intensities/.test(q('[data-fo="run"]').title),'Compute the map is enabled on intensities of values since changed: '+q('[data-fo="run"]').title);
+    const keep=sv.ints;
+    if(keep){check(/values changed/.test(RV.solve.staleNote()),'The kept intensities are not reported as outdated');}
+    St.setParam('zero',zero0,[ds]);await RV.cmd.fit();await frame();
+    {const end=Date.now()+8000;while(q('[data-fo="run"]').disabled&&Date.now()<end)await wait(50);}
+    // with Structure not shown the intensities stay in place: the map itself must see that their values changed
+    RV.app.showTab('datasets');RV.app.showTab('pattern');await frame();
+    check(RV.app.commandTab()!=='structure' && RV.app.resultTab()!=='structure-results','Structure is still shown');
+    {
+      const kept=sv.ints;St.setParam('zero',(zero0||0)+0.01,[ds]);await frame();
+      check(sv.ints===kept && kept,'Structure hidden: the intensities were expected to stay in place');
+      check(q('[data-fo="run"]').disabled && /values changed/.test(q('[data-fo="run"]').title),'Structure hidden: Compute the map is enabled on intensities of values since changed: '+q('[data-fo="run"]').title);
+      St.setParam('zero',zero0,[ds]);await RV.cmd.fit();
+      record('Structure hidden: kept intensities of changed values disable the map');
+    }
+    RV.app.showTab('structure');await frame();
+    {const end=Date.now()+8000;while(q('[data-fo="run"]').disabled&&Date.now()<end)await wait(50);}
+    check(!q('[data-fo="run"]').disabled,'Compute the map stayed disabled after the refit: '+q('[data-fo="run"]').title);
+    record('intensities of changed values disable the map until a refit');
+
     // no atoms: refused with a reason, and the button says so before it is pressed
     const empty=St.makePhase({name:'Empty',sg:St.resolveSG(225),cell:{a:5}});St.addPhase(empty);sv.phaseKey=empty.key;RV.fourier.run();await frame();
     check(/no atoms|Choose a phase|not ready/.test(q('#sv-fo-status').textContent),'An empty phase was not refused: '+q('#sv-fo-status').textContent);

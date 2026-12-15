@@ -220,13 +220,37 @@ RV.cmd = (function () {
     var hm = cif.sgName && cif.sgName !== cif.sgHall ? cif.sgName : null;
     var sg = St.resolveFileSG({ symbol: hm, hall: cif.sgHall, number: cif.sgNumber }, cif.cell);
     if (!sg) throw new Error('space group ' + (cif.sgName || cif.sgNumber || '(none given)') + ' not recognised');
+    var note = rhombohedralToHexagonal(cif, sg);
     // A parameter the crystal system leaves FREE must be in the file: normaliseCell would otherwise fill a
     // missing length with a and a missing angle with 90, which is a silent, wrong cell.
     var missing = C.cellParams(sg.system, sg.uniqueAxis).filter(function (c) { return !Number.isFinite(cif.cell[c]); });
     if (missing.length) throw new Error('the cell is incomplete for ' + St.sgText(sg) + ': ' + missing.map(function (c) {
       return (c.length > 1 ? '_cell_angle_' : '_cell_length_') + c; }).join(', ') + (missing.length > 1 ? ' are' : ' is') + ' missing or not a number');
     var ph = St.makePhase({ name: cif.blockName && !/^global$/i.test(cif.blockName) ? cif.blockName : baseName(fileName), sg: sg, cell: cif.cell, atoms: cifAtoms(cif) });
-    return { ph: ph, cif: cif, how: sg.how };
+    return { ph: ph, cif: cif, how: note ? 'exact' : sg.how, note: note };
+  }
+  /* An R group given on rhombohedral axes (":R", ICSD's " R", a Hall symbol with "*", or a cell with a = b = c and
+     alpha = beta = gamma): the program has the hexagonal setting only, so the cell and the sites are carried to the
+     obverse hexagonal axes, a_H = a_R - b_R, b_H = b_R - c_R, c_H = a_R + b_R + c_R (International Tables A, 5.1),
+     x_H = P^-1 x_R. Changes cif in place; -> the note to show, or '' when the file is on hexagonal axes. */
+  function rhombohedralToHexagonal(cif, sg) {
+    if (!sg || sg.system !== 'rhombohedral' || !cif.cell) return '';
+    var c = cif.cell, named = /(?::|\s)R$/i.test(String(cif.sgName || '').trim()) || String(cif.sgHall || '').indexOf('*') >= 0;
+    if (named) ['b', 'c'].forEach(function (k) { if (!Number.isFinite(c[k])) c[k] = c.a; });
+    if (named) ['beta', 'gamma'].forEach(function (k) { if (!Number.isFinite(c[k])) c[k] = c.alpha; });
+    var lengths = ['a', 'b', 'c'].map(function (k) { return c[k]; }), angles = ['alpha', 'beta', 'gamma'].map(function (k) { return c[k]; });
+    var rhomb = lengths.concat(angles).every(Number.isFinite) && lengths.every(function (v) { return Math.abs(v - c.a) <= 1e-4 * c.a; }) && angles.every(function (v) { return Math.abs(v - c.alpha) <= 1e-3; }) && c.alpha > 0 && c.alpha < 120;
+    if (!rhomb) {
+      if (named) throw new Error('the space group ' + (cif.sgName || cif.sgHall) + ' is on rhombohedral axes, but the cell is not rhombohedral (a = b = c, α = β = γ < 120°)');
+      return '';
+    }
+    var K = SGConvert, P = [1, 0, 1, -1, 1, 1, 0, -1, 1], Pi = K.inv3(P), h = K.transformCell(c, P);
+    cif.cell = { a: h.a, b: h.a, c: h.c, alpha: 90, beta: 90, gamma: 120 };
+    cif.atoms.forEach(function (at) {
+      var x = [at.x, at.y, at.z], y = [0, 1, 2].map(function (i) { var v = Pi[3 * i] * x[0] + Pi[3 * i + 1] * x[1] + Pi[3 * i + 2] * x[2]; v -= Math.floor(v + 1e-9); return Math.abs(v) < 1e-9 ? 0 : v; });
+      at.x = y[0]; at.y = y[1]; at.z = y[2];
+    });
+    return 'Rhombohedral axes (a = ' + c.a + ' Å, α = ' + c.alpha + '°) converted to the hexagonal setting: a = ' + h.a.toFixed(5) + ' Å, c = ' + h.c.toFixed(5) + ' Å, sites x_H = P⁻¹ x_R (obverse)';
   }
   function readStructures(items) {
     if (!haveSG()) return [];
@@ -249,10 +273,10 @@ RV.cmd = (function () {
         ph.atoms.slice(0, 6).map(function (a) { return a.label + ' ' + a.site.wyck; }).join(', ') + (ph.atoms.length > 6 ? ' …' : '') + ')' +
         (got.cif.blocks > 1 ? '. The file has ' + got.cif.blocks + ' data blocks: only the first was read' : '') +
         (got.cif.atomsSkipped ? '. ' + plural(got.cif.atomsSkipped, 'site') + ' skipped: coordinates are ? or not numbers' : '') +
-        (got.how !== 'exact' ? '. The symbol of the file (' + (got.cif.sgName || got.cif.sgNumber) + ') named no setting exactly: check the space group' : '') +
+        (got.how !== 'exact' ? '. The symbol of the file (' + (got.cif.sgName || got.cif.sgNumber) + ') named no setting exactly: check the space group' : '') + (got.note ? '. ' + got.note : '') +
         (miss.length ? '. Not in the X-ray table: ' + miss.join(', ') : '') +
         (S.datasets.length ? '. In ' + (S.datasets.length > 1 ? 'every dataset, scales estimated (change assignments in Datasets for datasets without it)' : 'the dataset, scale estimated') + '.' : '.'),
-        miss.length || got.cif.blocks > 1 || got.how !== 'exact' || got.cif.atomsSkipped ? 'warn' : 'ok');
+        miss.length || got.cif.blocks > 1 || got.how !== 'exact' || got.cif.atomsSkipped || got.note ? 'warn' : 'ok');
     });
     return imported;
   }
@@ -360,6 +384,8 @@ RV.cmd = (function () {
     var sg = St.resolveFileSG({ symbol: cif.sgName && cif.sgName !== cif.sgHall ? cif.sgName : null, hall: cif.sgHall, number: cif.sgNumber }, cif.cell || modelCell(ph));
     if (sg && sg.hall !== ph.sg.hall) notes.push('the file is in ' + St.sgText(sg) + ', the phase in ' + St.sgText(ph.sg) + ': the sites are read as sites of ' + St.sgText(ph.sg));
     else if (!sg) notes.push('the space group of the file is not given or not recognised: the sites are read as sites of ' + St.sgText(ph.sg));
+    var axes = rhombohedralToHexagonal(cif, sg);
+    if (axes) notes.push(axes.charAt(0).toLowerCase() + axes.slice(1));
     var cell = modelCell(ph);
     if (cif.cell && cell && ['a', 'b', 'c'].some(function (k) { return Math.abs(cif.cell[k] - cell[k]) > 0.02 * cell[k]; })) notes.push('the cell of the file (' + ['a', 'b', 'c'].map(function (k) { return cif.cell[k].toFixed(3); }).join(', ') + ' Å) differs from that of the phase by more than 2 %');
     var atoms = cifAtoms(cif);
@@ -1542,12 +1568,14 @@ RV.cmd = (function () {
     // a project is read as it was saved: nothing of the session before it can be restored into it
     if (RV.history && RV.history.clear) RV.history.clear();
     if(RV.solve && RV.solve.restoreArchive)RV.solve.restoreArchive(null,{silent:true});
-    St.commitProject(pj);
+    pj.holdNotes=true;St.commitProject(pj);
     if(RV.absorption && RV.absorption.restoreUser)RV.absorption.restoreUser(doc.absorption || null);
     if(RV.solve && RV.solve.restoreArchive)RV.solve.restoreArchive(doc.solutionState);
     if(RV.project && RV.project.markSaved)RV.project.markSaved();
     ui.logLoad(pj.log, 'Log saved with the project, ' + plural(pj.log.length, 'line') + ' (newest first):');
-    ui.toast('Opened a project with ' + plural(S.phases.length, 'phase') + ' and ' + plural(S.datasets.length, 'dataset') + '.', 'ok');
+    // settings the project held but could not use: logged after the saved Log (so they are on top and saved with it), and in the closing message
+    var notes=pj.notes || [];notes.forEach(function(w){ui.log('Project: '+w+'.','warn');});
+    ui.toast('Opened a project with ' + plural(S.phases.length, 'phase') + ' and ' + plural(S.datasets.length, 'dataset') + (notes.length ? '; ' + plural(notes.length, 'saved setting') + ' could not be used and ' + (notes.length === 1 ? 'was' : 'were') + ' left out (see the Log).' : '.'), notes.length ? 'warn' : 'ok');
   }
   async function openProjectFile() {
     var fs = await ui.pickFiles({ accept: RV.project.EXTENSIONS.join(',') + ',.json,application/json,application/zip' });

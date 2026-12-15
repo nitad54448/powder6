@@ -8,7 +8,7 @@
   const publish=(ok,extra)=>{window.browserTestResult={ok,results};out.textContent=JSON.stringify(results,null,2)+(extra||'');};
   const record=name=>{results.push({name,pass:true});publish(true);};
   try{
-    await until(()=>w.RV&&w.RV.state.S.sgReady&&w.RV.state.S.tables,'Startup timed out');
+    await until(()=>w.RV&&w.RV.state&&w.RV.state.S.sgReady&&w.RV.state.S.tables,'Startup timed out');
     const RV=w.RV,St=RV.state;
     St.setCalculation('rietveld');
     const ph=St.makePhase({name:'NaCl',sg:St.resolveSG(225),cell:{a:5.64,b:5.64,c:5.64,alpha:90,beta:90,gamma:90},atoms:[{label:'Na',type:'Na',x:0,y:0,z:0,B:1,occ:1},{label:'Cl',type:'Cl',x:.5,y:.5,z:.5,B:1,occ:1}]});
