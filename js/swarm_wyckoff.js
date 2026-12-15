@@ -1007,7 +1007,10 @@ function swResultOrder(a, b) {
  *   radiation         'xray' | 'neutron'
  *   generations, numParticles, topN
  *   onProgress(info)  called each generation
- *   shouldStop()      polled each generation
+ *   shouldStop()      polled at the start of each generation, at each quench
+ *                     step and at the end of every wave but the last; a stop
+ *                     seen in the generations marks that wave not fully
+ *                     searched, one seen in the quench or at a wave's end does not
  */
 async function runWyckoffSearch(o) {
     const fullRestarts = wyckoffRestartCount(o.restarts);
@@ -2472,8 +2475,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
             waves.push(...stageWaves(kept, 'search'));
         }
         // A Stop that came while nothing polled it (a re-score, or a quench with nothing to
-        // polish) ends the run here, not at the first generation of the next wave.
-        if (!stopped && o.shouldStop && o.shouldStop()) stopped = true;
+        // polish) ends the run here, not at the first generation of the next wave. After the
+        // last wave there is nothing left to skip: the run is complete, not stopped.
+        if (!stopped && wi < waves.length - 1 && o.shouldStop && o.shouldStop()) stopped = true;
     }
     // Stopped before every assignment had its full search -- during the
     // screening, or during an early full-search wave with the screened winners

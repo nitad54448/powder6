@@ -126,7 +126,8 @@ test('a full-search wave is marked not fully searched by a stop in its generatio
   const poll='if (o.shouldStop && o.shouldStop()) { stopped = true; break; }',genPoll=src.lastIndexOf(poll,cut);
   assert.ok(genPoll>at('async function quench('),'the last stop poll before searchCut is the generation loop');
   assert.doesNotMatch(src.slice(genPoll+poll.length,cut),/shouldStop|stopped = true/,'nothing between the generations and searchCut may set stopped');
-  assert.ok(src.indexOf('if (!stopped && o.shouldStop && o.shouldStop()) stopped = true;',push)>push,'a stop no poll saw ends the run at the end of the wave');
+  // a stop no poll saw ends the run at the end of a wave, but not after the last one: that run is complete
+  assert.ok(src.indexOf('if (!stopped && wi < waves.length - 1 && o.shouldStop && o.shouldStop()) stopped = true;',push)>push,'the end-of-wave poll is missing or also runs after the last wave');
 });
 test('the Helper writes a nearest-distance rule from a molecule only when it holds both ways round',()=>{
   const h=vm.createContext({console});

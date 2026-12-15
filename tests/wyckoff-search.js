@@ -100,7 +100,7 @@
     check(stopSent && wy3 && !wy3.error && wy3.sols && wy3.sols.length,'No result from the search stopped in its quench: '+(wy3 && wy3.error));
     // the search must have seen the stop, in its quench: a stop that arrived after the quench would pass the checks below untested
     check(wy3.results.stopped && /Quench interrupted by Stop after \d+ of \d+ step/.test(log3) && !/Stopped: re-scored/.test(log3),'The stop did not come during the quench: '+log3.slice(-800));
-    check(/quench was skipped or interrupted/.test(q('#sv-wy-sol').textContent),'The panel does not say the quench was interrupted: '+q('#sv-wy-sol').textContent.slice(0,300));
+    check(/did not run to its end/.test(q('#sv-wy-sol').textContent),'The panel does not say the search was cut short: '+q('#sv-wy-sol').textContent.slice(0,300));
     const cands3=(wy3.results.wyckoffResult && wy3.results.wyckoffResult.candidates) || [];
     check(!wy3.sols[0].screenedOnly && cands3.length && !cands3[0].screenedOnly,'A wave stopped in its quench is reported as not fully searched: '+JSON.stringify(cands3.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
     record('A stop during the quench leaves the searched wave fully searched',{assignment:wy3.sols[0].assignment});

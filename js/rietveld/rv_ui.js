@@ -6,7 +6,7 @@
  *  'settings', 'theme', 'tab', 'tables', 'shared'.
  */
 var RV = window.RV || (window.RV = {});
-RV.version = '2.50.2 (15 dec 2026)';
+RV.version = '2.50.3 (15 dec 2026)';
 
 RV.bus = (function () {
   'use strict';

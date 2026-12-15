@@ -127,6 +127,15 @@
     wr=await runFake({sites:wySite,refinement:{R:.05},z:2,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
     check(wr.sols[0].z===2 && !/not fully searched/i.test(q('#sv-wy-sol').textContent),'A result without the field is not shown as before');
     record('Assignments of a stopped Wyckoff search that were only screened are marked and listed after the fully searched ones');
+    // a multi-Z run stopped after the search for Z = 2 had run to its end: that solution is not called cut short
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},stopped:false,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},stopped:true,sites:wySite.concat(wySite)}]});
+    const panel=()=>q('#sv-wy-sol').textContent;
+    check(wr.sols[0].z===2 && /search for this Z ran to its end/.test(panel()) && !/did not run to its end/.test(panel()),'A complete Z of a stopped run is called cut short: '+panel().slice(0,300));
+    const pick4=q('[data-wypick="1"]');pick4.checked=true;pick4.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
+    check(/did not run to its end/.test(panel()),'The Z whose search was cut short is not called so: '+panel().slice(0,300));
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite}]});
+    check(/did not run to its end/.test(panel()),'A stopped result without the per-solution flag is not called cut short: '+panel().slice(0,300));
+    record('A stopped Wyckoff run says which Z had its search cut short');
 
     // 5. WPPF intensities stay usable after unrelated edits and a rename, and are prepared again after a real change
     const sv=RV.solve.state,exNote=()=>q('#sv-extract-note').textContent;

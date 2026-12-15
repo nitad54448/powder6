@@ -2,6 +2,13 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.50.3 - 15 December 2026
+
+1. **Wyckoff search, Stop at the very end.** In 2.50.2, Stop was also checked after the last wave, so a Stop pressed just as the final quench ended reported a complete run as stopped early. It is now checked at the end of a wave only when another wave follows.
+2. **Wyckoff result panel.** The warning now follows the chosen solution. When its own search for that Z was cut short, the panel says "the search for this Z did not run to its end (a wave or its quench was skipped or cut short)". When a search over several values of Z was stopped after this Z had run to its end, it says so instead of calling that Z's quench skipped. A result saved before this version, without the per-solution flag, is described as before, from the run's flag.
+3. **Comment.** The description of `shouldStop` in `runWyckoffSearch` names the three places it is checked.
+4. **Validation.** The solve-fixes page checks the panel for a complete Z and a cut-short Z of one stopped run, and for an older result; the Node test of the stop-flag order checks that the end-of-wave poll skips the last wave.
+
 ## 2.50.2 - 15 December 2026
 
 1. **Stopped Wyckoff search, messages.** After a stop during the quench, the result panel said "the quench was skipped"; it now says "skipped or interrupted". The search log said "Quench: … The coordinates are at the bottom of their basins" even when Stop had ended the quench before it ran a step; it now says "Quench interrupted by Stop after N of 600 steps" and draws no conclusion about the basins.
