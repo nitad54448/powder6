@@ -85,6 +85,37 @@
     check(wy.sols[0].refinement && Number.isFinite(wy.sols[0].refinement.R),'CPU coordinate refinement did not finish');
     record('Every full-search wave completes 20 requested starts; GPU fitness agrees with the CPU and coordinate refinement completes',{waves:waves.length,cpuCheck});
 
+    // Stop during the quench of the first full-search wave: that wave had all its generations and restarts, so it is
+    // fully searched. Progress for a generation is sent after that generation's stop check, so a stop sent on the last
+    // generation of the last restart is seen only by the quench.
+    set('#sv-wy-restarts','2');await frame();
+    let stopSent=false;
+    w.Worker=function(url,opts){const real=new Orig(url,opts);if(String(url).includes('wyckoff_worker'))real.addEventListener('message',e=>{const p=e.data;
+      if(!stopSent && p && p.type==='wy-progress' && p.stage==='search' && p.wave===1 && p.restart===p.restarts && p.generation===p.generations-1){stopSent=true;real.postMessage({type:'cancel-wyckoff'});}});return real;};
+    q('#sv-wy-run').click();await wait(100);w.Worker=Orig;
+    check(RV.solve.state.wyRun,'The search to stop did not start: '+q('#status-msg').textContent);
+    const end3=Date.now()+200000;
+    while(RV.solve.state.wyRun){if(Date.now()>end3)throw Error('The search stopped in its quench did not finish');await wait(250);}
+    const wy3=RV.solve.state.wy,log3=((wy3 && wy3.log) || []).join('\n');
+    check(stopSent && wy3 && !wy3.error && wy3.sols && wy3.sols.length,'No result from the search stopped in its quench: '+(wy3 && wy3.error));
+    check(/Quench:/.test(log3) && !/Stopped: re-scored/.test(log3),'The stop did not come during the quench: '+log3.slice(-800));
+    const cands3=(wy3.results.wyckoffResult && wy3.results.wyckoffResult.candidates) || [];
+    check(!wy3.sols[0].screenedOnly && cands3.length && !cands3[0].screenedOnly,'A wave stopped in its quench is reported as not fully searched: '+JSON.stringify(cands3.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
+    record('A stop during the quench leaves the searched wave fully searched',{assignment:wy3.sols[0].assignment});
+    // ...and a stop in the middle of its generations leaves it not fully searched, ranked with the screened ones
+    set('#sv-wy-restarts','20');await frame();
+    let cutSent=false;
+    w.Worker=function(url,opts){const real=new Orig(url,opts);if(String(url).includes('wyckoff_worker'))real.addEventListener('message',e=>{const p=e.data;
+      if(!cutSent && p && p.type==='wy-progress' && p.stage==='search' && p.wave===1 && p.restart===1 && p.generation===0){cutSent=true;real.postMessage({type:'cancel-wyckoff'});}});return real;};
+    q('#sv-wy-run').click();await wait(100);w.Worker=Orig;
+    check(RV.solve.state.wyRun,'The search to cut short did not start: '+q('#status-msg').textContent);
+    const end4=Date.now()+200000;
+    while(RV.solve.state.wyRun){if(Date.now()>end4)throw Error('The search cut short did not finish');await wait(250);}
+    const wy4=RV.solve.state.wy,log4=((wy4 && wy4.log) || []).join('\n'),cands4=(wy4 && wy4.results.wyckoffResult && wy4.results.wyckoffResult.candidates) || [];
+    check(cutSent && wy4 && !wy4.error && wy4.sols && wy4.sols.length && /Stopped: re-scored/.test(log4),'The search was not stopped during its generations: '+(wy4 && wy4.error)+'\n'+log4.slice(-800));
+    check(wy4.sols[0].screenedOnly && cands4.length && cands4.every(c=>c.screenedOnly),'A wave cut short is reported as fully searched: '+JSON.stringify(cands4.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
+    record('A stop during the generations leaves the wave not fully searched');
+
     // a shaped shell: the kernel is compiled with neighbour vectors and charges the angles
     set('#sv-wy-constraints','Pb O 6 1.9/2.9 oct');set('#sv-wy-iterations','60');set('#sv-wy-restarts','1');set('#sv-wy-seed','');await frame();
     check(!/not a shape|needs exactly/.test(q('#sv-wy-cstat').textContent),'The octahedron line was refused: '+q('#sv-wy-cstat').textContent);

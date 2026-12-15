@@ -2424,6 +2424,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
 
       }
 
+        // Whether the stop came during the generations and restarts: the quench below
+        // polls Stop too and sets `stopped`, but a wave stopped there was fully searched.
+        const searchCut = stopped;
         if (!stopped && wave.stage === 'screen') {
             await rescoreAtFullResolution(wave.ids);
         } else if (!stopped) {
@@ -2445,7 +2448,8 @@ let needCurrentEval = true, firstEval = (wi === 0);
         doneCost += generations * restarts;
         // A search wave cut short by Stop had only part of its search: it ranks with the
         // screened-only assignments (as not fully searched), not ahead of them as if complete.
-        if (wave.stage === 'search') pushResults(wave.ids, stopped);
+        // One stopped in its quench had all of it.
+        if (wave.stage === 'search') pushResults(wave.ids, searchCut);
 
         // The screening is over: the best go on, in the order of their scores.
         if (!stopped && wave.stage === 'screen' && wi === nScreenWaves - 1) {

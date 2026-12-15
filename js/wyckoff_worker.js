@@ -1457,7 +1457,8 @@ if (constraintBreak) {
             searchSites,
             searchCC: Number.isFinite(best.cc) ? best.cc : null,
             searchScore: Number.isFinite(best.score) ? best.score : null,
-            // The run was stopped before this assignment had its full search: the score is the screening's.
+            // The run was stopped before this assignment had its full search: the score is the screening's, or that
+            // of the part of the full search it had.
             screenedOnly: !!best.screenedOnly,
             z: Z
         };

@@ -2,6 +2,11 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.50.1 - 15 December 2026
+
+1. **Stopped Wyckoff search.** In 2.50.0, Stop pressed during the quench, after a full-search wave had had all its generations and restarts, marked that wave "not fully searched". Its candidates were then ranked with the screened-only ones, and a screened-only candidate with a higher figure could be chosen ahead of a searched one. Only a stop during the generations now marks the wave.
+2. **Validation.** The wyckoff-search page runs the real search and stops it twice: during the quench of the first full-search wave (fully searched) and during its generations (not fully searched). It replaces a Node test that only matched a line of the source.
+
 ## 2.50.0 - 15 December 2026
 
 A second review of 2.49.9 found two errors that its corrections introduced and four smaller problems. 2.49.9 also changed behaviour (the setting that a space-group number alone selects, the ranking of a stopped Wyckoff search, method settings left out of a project), which semantic versioning numbers as a MINOR release: this release is 2.50.0.
