@@ -131,7 +131,19 @@ test('a run over several Z is stopped when Stop cut a search short or left a Z o
   assert.deepEqual(run(-1,[6]),{stopped:true,skipped:[],cut:[6]});
   // and the worker's run flag is this summary, fed by the loop over Z
   const src=read('js/wyckoff_worker.js');
-  for(const s of ['if (wyckoffStopRequested) { zStopIndex = idx; break; }','if (out.stopped) zCut.push(Z);','zStop = wyZStopped(zPlan, zStopIndex, zCut)','stopped: zStop.stopped,'])assert.ok(src.includes(s),'missing in the worker: '+s);
+  for(const s of ['if (wyckoffStopRequested) { zStopIndex = idx; break; }','if (out.stopped) zCut.push(Z);','zStop = wyZStopped(zPlan, zStopIndex, zCut)','stopped: zStop.stopped,','wyNoStructure(zPlan, zStopIndex, zCut, zFailures, hardError)'])assert.ok(src.includes(s),'missing in the worker: '+s);
+  // every Z the worker gives up on is announced, so the page drops its live best
+  assert.equal(src.split("postBoth({ type: 'wy-zrejected', z: Z })").length-1,3,'a rejection site does not announce wy-zrejected');
+  assert.ok(src.includes("if (!out.stopped) postBoth({ type: 'wy-zrejected', z: Z });"),'a search Stop cut short is announced as judged');
+  // no structure at all: blamed on Stop only when it stopped something, the reasons kept, a hard error not a verdict
+  const none=(i,cut,fails,hard)=>JSON.parse(JSON.stringify(w.wyNoStructure(plan,i,cut,fails,hard)));
+  const fail=[{Z:2,why:'no legal structure'},{Z:4,why:'no legal structure'},{Z:6,why:'no legal structure'}];
+  assert.deepEqual(none(-1,[],fail),{error:'None of the 3 candidate values of Z produced a structure. Z = 2: no legal structure; Z = 4: no legal structure; Z = 6: no legal structure.',rejected:true});
+  assert.deepEqual(none(-1,[],fail.slice(0,1)),{error:'Z = 2: no legal structure',rejected:true});
+  // Stop cut a search short or left a Z out: not a verdict, so the page may keep what it was shown of a cut-short Z
+  assert.deepEqual(none(1,[],fail.slice(0,1)),{error:'Stopped before any value of Z gave a structure that passes the final checks (Z = 2: no legal structure).',rejected:false});
+  assert.deepEqual(none(-1,[2],[]),{error:'Stopped before any value of Z gave a structure that passes the final checks.',rejected:false});
+  assert.deepEqual(none(-1,[],fail.slice(0,1),new Error('device lost')),{error:'device lost',rejected:false});
 });
 // The wyckoff-search page stops the real (WebGPU) search in its generations and in its quench; CI has no GPU, so
 // this checks the order of the code that decides it: the flag is taken after the generations, before the quench.

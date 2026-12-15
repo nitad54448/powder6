@@ -142,6 +142,55 @@
     wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true});
     check(/did not run to its end/.test(panel()),'A stopped result in the single-solution form is not called cut short: '+panel().slice(0,300));
     record('A stopped Wyckoff run says which Z had its search cut short');
+    // results saved before 2.50.4 (no zStopped): what Stop did is re-derived where the result shows it, and said to be
+    // unknown where it does not, never guessed
+    {
+      const ws=r=>RV.solve.wyStop({results:r}),plan=[2,4,6].map(Z=>({Z})),sol=(z,stopped)=>({z,stopped,sites:wySite});
+      let st=ws({stopped:true,zPlan:plan,zFailures:[{Z:4,why:'no legal structure'}],solutions:[sol(2,false),sol(6,false)]});
+      check(st.stopped && !st.known && /does not record which values of Z the stop affected/.test(RV.solve.stopNote(sol(2,false),{results:{stopped:true,zPlan:plan,zFailures:[{Z:4,why:'x'}],solutions:[sol(2,false),sol(6,false)]}})),'An old run whose stop shows nowhere is not said to be unknown: '+JSON.stringify(st));
+      st=ws({stopped:false,zPlan:plan.slice(0,2),solutions:[sol(2,false),sol(4,true)]});
+      check(st.stopped && st.known && st.cut.join()==='4' && !st.skipped.length,'An old run with a cut Z behind a complete one is not stopped: '+JSON.stringify(st));
+      // a value of Z an old stopped run never reached is not named: an old result cannot tell Stop from a hard error
+      st=ws({stopped:true,zPlan:plan,solutions:[sol(2,false),sol(4,false)]});
+      check(st.stopped && !st.known && !st.skipped.length && !st.cut.length,'An old result names values of Z it cannot attribute: '+JSON.stringify(st));
+      st=ws({stopped:false,zPlan:plan,solutions:[sol(2,false)]});
+      check(!st.stopped,'An old complete run is called stopped');
+      st=ws({stopped:true,zPlan:plan,zStopped:{skipped:[],cut:[]},solutions:[sol(2,false)]});
+      check(!st.stopped,'zStopped is not what decides a run from 2.50.4 on');
+      // a result kept before 2.51.0 was always marked stopped: its reason says whether Stop was pressed
+      check(!RV.solve.wyStop({stopped:true,salvaged:'The Wyckoff worker crashed: x',results:{stopped:true,salvaged:'The Wyckoff worker crashed: x'}}).stopped,'An old result kept after a crash counts as stopped');
+      check(RV.solve.wyStop({stopped:true,salvaged:'Stopped before the search returned its final result.',results:{stopped:true,salvaged:'Stopped before the search returned its final result.'}}).stopped,'An old result kept after a second Stop does not count as stopped');
+      // a hard error at Z = 4 also ends the loop: Z = 6 after it is not blamed on Stop
+      st=ws({stopped:true,zPlan:plan,zFailures:[{Z:4,why:'device lost'}],solutions:[sol(2,false)]});
+      check(st.stopped && !st.known && !st.skipped.length,'A value of Z after a failure is blamed on Stop: '+JSON.stringify(st));
+    }
+    record('What Stop did to a Wyckoff result is decided in one place, also for older results');
+    // the worker searched and rejected everything: the live best it showed on the way is not kept as a result
+    w.Worker=function(url){if(!String(url).includes('wyckoff_worker'))return new Orig(url);fake={sent:[],terminate(){},postMessage(job){this.sent.push(job.type);}};return fake;};
+    q('#sv-wy-run').click();await frame();check(RV.solve.state.wyRun,'Wyckoff run did not start');
+    fake.onmessage({data:{type:'wy-progress',wave:1,waves:1,restart:1,restarts:1,generation:5,generations:10,best:.8,cc:.81,z:2,zIndex:1,zCount:1,assignment:'SI 2i',bestSites:wySite}});
+    fake.onmessage({data:{type:'wy-error',rejected:true,message:'Z = 2: no legal structure'}});await frame();w.Worker=Orig;
+    check(RV.solve.state.wy && RV.solve.state.wy.error==='Z = 2: no legal structure' && !RV.solve.state.wy.sols,'A structure the worker rejected was kept: '+JSON.stringify(RV.solve.state.wy && (RV.solve.state.wy.error || RV.solve.state.wy.salvaged)));
+    check(/Seed \d+: type it into Seed/.test(q('#sv-wy-sol').textContent),'The failed run does not name its seed: '+q('#sv-wy-sol').textContent.slice(0,200));
+    // Z = 2 rejected, then a hard error before Z = 4 showed anything: the rejected Z's live best is not kept either
+    w.Worker=function(url){if(!String(url).includes('wyckoff_worker'))return new Orig(url);fake={sent:[],terminate(){},postMessage(job){this.sent.push(job.type);}};return fake;};
+    q('#sv-wy-run').click();await frame();check(RV.solve.state.wyRun,'Wyckoff run did not start');
+    fake.onmessage({data:{type:'wy-progress',wave:1,waves:1,restart:1,restarts:1,generation:5,generations:10,best:.8,cc:.81,z:2,zIndex:1,zCount:2,assignment:'SI 2i',bestSites:wySite}});
+    fake.onmessage({data:{type:'wy-zrejected',z:2}});
+    fake.onmessage({data:{type:'wy-error',message:'device lost'}});await frame();w.Worker=Orig;
+    check(RV.solve.state.wy && RV.solve.state.wy.error==='device lost' && !RV.solve.state.wy.sols,'The live best of a rejected Z was kept after a hard error: '+JSON.stringify(RV.solve.state.wy && (RV.solve.state.wy.error || RV.solve.state.wy.salvaged)));
+    record('A structure the Wyckoff worker rejected is not kept as a provisional result, also when a failure follows');
+    // one Stop cut the only search short and the worker then found no legal structure: not a verdict, so the best the
+    // page was shown is kept, as before
+    w.Worker=function(url){if(!String(url).includes('wyckoff_worker'))return new Orig(url);fake={sent:[],terminate(){},postMessage(job){this.sent.push(job.type);}};return fake;};
+    q('#sv-wy-run').click();await frame();check(RV.solve.state.wyRun,'Wyckoff run did not start');
+    fake.onmessage({data:{type:'wy-progress',wave:1,waves:1,restart:1,restarts:1,generation:5,generations:10,best:.8,cc:.81,z:2,zIndex:1,zCount:1,assignment:'SI 2i',bestSites:wySite}});
+    RV.solve.stop();await frame();
+    fake.onmessage({data:{type:'wy-error',rejected:false,message:'Stopped before any value of Z gave a structure that passes the final checks (Z = 2: Every candidate breaks a final distance or coordination constraint).'}});await frame();w.Worker=Orig;
+    {const cut=RV.solve.state.wy;
+    check(cut && cut.sols && cut.sols.length===1 && cut.sols[0].unrefined && cut.salvaged && RV.solve.wyStop(cut).stopped && RV.solve.wyStatus(cut)==='Stopped','The best structure of a search Stop cut short was dropped: '+JSON.stringify(cut && (cut.error || cut.salvaged)));
+    check(/Stopped before any value of Z gave a structure that passes the final checks \(Z = 2: .*\)\. Kept the best structure received before the search ended; this one has search coordinates only/.test(q('#sv-wy-sol').textContent),'The kept structure of a stopped search is not explained: '+q('#sv-wy-sol').textContent.slice(0,300));}
+    record('The best structure of a search Stop cut short is kept, even when the worker found nothing usable');
 
     // 5. WPPF intensities stay usable after unrelated edits and a rename, and are prepared again after a real change
     const sv=RV.solve.state,exNote=()=>q('#sv-extract-note').textContent;

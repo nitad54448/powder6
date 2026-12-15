@@ -17,7 +17,9 @@
 //  there, because importing it would put the coupling straight back.
 //
 //  Messages in:   'wyckoff-search', 'cancel-wyckoff'
-//  Messages out:  'wy-start', 'wy-progress', 'wy-partial', 'wy-log', 'wy-info', 'wy-error',
+//  Messages out:  'wy-start', 'wy-progress', 'wy-partial', 'wy-log', 'wy-info', 'wy-refining',
+//                 'wy-zrejected' (a value of Z the worker judged and gave up on: the page drops
+//                 its live best), 'wy-error' (rejected: true when it is the search's verdict),
 //                 'wy-structure'  -- js/rietveld/rv_solve.js listens for these names, not
 //                 the old 'cf-*' ones.
 // ---------------------------------------------------------------------------
@@ -420,6 +422,24 @@ function wyCoordinationFromWindows(windows) {
 function wyZStopped(zPlan, stopIndex, cut) {
     const skipped = stopIndex >= 0 ? zPlan.slice(stopIndex).map(c => c.Z) : [];
     return { stopped: skipped.length > 0 || cut.length > 0, skipped, cut: cut.slice() };
+}
+
+/**
+ * The answer of a run that produced no structure: {error, rejected}.
+ * rejected: the search ran and the worker stands behind finding nothing, so the
+ * page keeps none of the structures it was shown on the way; a hard error is a
+ * failure, not a verdict. Stop is blamed only when it cut a search short or left
+ * a value of Z out (wyZStopped), and the reasons of each Z are kept either way.
+ */
+function wyNoStructure(zPlan, zStopIndex, zCut, zFailures, hardError) {
+    if (hardError) return { error: (hardError && hardError.message) || String(hardError), rejected: false };
+    const why = zFailures.map(f => `Z = ${f.Z}: ${f.why}`).join('; ');
+    // Stop cut a search short or left a Z out: not a verdict on what it did not finish, so the page
+    // keeps the best structure it was shown of a cut-short Z (those of judged ones were withdrawn)
+    if (wyZStopped(zPlan, zStopIndex, zCut).stopped)
+        return { error: 'Stopped before any value of Z gave a structure that passes the final checks' + (why ? ` (${why})` : '') + '.', rejected: false };
+    if (zFailures.length === 1) return { error: `Z = ${zFailures[0].Z}: ${zFailures[0].why}`, rejected: true };
+    return { error: `None of the ${zFailures.length} candidate values of Z produced a structure. ${why}.`, rejected: true };
 }
 
 /**
@@ -1594,12 +1614,14 @@ if (constraintBreak) {
             zFailures.push({ Z, why: msg });
             // With one Z this failure IS the run's error, which the page reports itself.
             if (zPlan.length > 1) wySay(`Z = ${Z}: ${msg}`);
-            if (autoZ && wyRetryableZError(e)) continue;
+            // the page drops the live best of a Z the worker gave up on (wy-zrejected), so a later
+            // crash or second Stop cannot keep it as a provisional result
+            if (autoZ && wyRetryableZError(e)) { postBoth({ type: 'wy-zrejected', z: Z }); continue; }
             hardError = e;
             break;
         }
 
-        if (!out) { zFailures.push({ Z, why: 'the search returned nothing' }); continue; }
+        if (!out) { zFailures.push({ Z, why: 'the search returned nothing' }); postBoth({ type: 'wy-zrejected', z: Z }); continue; }
         if (out.stopped) zCut.push(Z);
 
         const sol = wyBuildSolution(out, Z);
@@ -1607,6 +1629,8 @@ if (constraintBreak) {
             const why = (sol && sol.error) || 'no legal structure';
             zFailures.push({ Z, why });
             if (zPlan.length > 1) wySay(`Z = ${Z}: rejected -- ${why}`);
+            // a search Stop cut short was not judged: its live best may still be kept by the page
+            if (!out.stopped) postBoth({ type: 'wy-zrejected', z: Z });
             continue;
         }
         // The scan's numbers travel with the solution: the density is the
@@ -1657,16 +1681,8 @@ if (constraintBreak) {
         // saw an empty site list and reported "produced no sites", which is
         // how a plain arithmetic complaint about Z ended up looking like a
         // crash. It is returned now, and the host shows it.
-        if (hardError) return { sites: [], error: (hardError && hardError.message) || String(hardError) };
-        if (wyckoffStopRequested) {
-            return { sites: [], error: 'Stopped before any value of Z produced a structure.' };
-        }
-        if (zFailures.length === 1) {
-            return { sites: [], error: `Z = ${zFailures[0].Z}: ${zFailures[0].why}` };
-        }
-        return { sites: [], error:
-            `None of the ${zFailures.length} candidate values of Z produced a structure. ` +
-            zFailures.map(f => `Z = ${f.Z}: ${f.why}`).join('; ') + '.' };
+        const none = wyNoStructure(zPlan, zStopIndex, zCut, zFailures, hardError);
+        return { sites: [], error: none.error, rejected: none.rejected };
     }
 
     // ----------------------------------------------------------------------
@@ -1842,9 +1858,9 @@ globalThis.onmessage = async (e) => {
         wyckoffStopRequested = false;
         const res = await runWyckoffFromIntensities(job.cell, symops, job);
 
-        if (res.error) { postBoth({ type: 'wy-error', message: res.error }); return; }
+        if (res.error) { postBoth({ type: 'wy-error', message: res.error, rejected: !!res.rejected }); return; }
         if (!res.sites || !res.sites.length) {
-            postBoth({ type: 'wy-error', message: res.stopped
+            postBoth({ type: 'wy-error', rejected: !res.stopped, message: res.stopped
                 ? 'Stopped before any assignment produced a finite score, so there is nothing to show.'
                 : 'The Wyckoff search produced no sites.' });
             return;

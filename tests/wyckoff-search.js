@@ -105,7 +105,9 @@
     check(!wy3.sols[0].screenedOnly && cands3.length && !cands3[0].screenedOnly,'A wave stopped in its quench is reported as not fully searched: '+JSON.stringify(cands3.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
     record('A stop during the quench leaves the searched wave fully searched',{assignment:wy3.sols[0].assignment});
     // ...and a stop in the middle of its generations leaves it not fully searched, ranked with the screened ones
-    set('#sv-wy-restarts','20');await frame();
+    // with a blank seed: the run draws one (checked below)
+    set('#sv-wy-restarts','20');set('#sv-wy-seed','');await frame();
+    const before4=RV.ui.logEntries().length;
     let cutSent=false;
     w.Worker=function(url,opts){const real=new Orig(url,opts);if(String(url).includes('wyckoff_worker'))real.addEventListener('message',e=>{const p=e.data;
       if(!cutSent && p && p.type==='wy-progress' && p.stage==='search' && p.wave===1 && p.restart===1 && p.generation===0){cutSent=true;real.postMessage({type:'cancel-wyckoff'});}});return real;};
@@ -117,13 +119,21 @@
     check(cutSent && wy4 && !wy4.error && wy4.sols && wy4.sols.length && wy4.results.stopped && /Stopped: re-scored/.test(log4),'The search was not stopped during its generations: '+(wy4 && wy4.error)+'\n'+log4.slice(-800));
     check(wy4.sols[0].screenedOnly && cands4.length && cands4.every(c=>c.screenedOnly),'A wave cut short is reported as fully searched: '+JSON.stringify(cands4.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
     record('A stop during the generations leaves the wave not fully searched');
+    // a blank field draws a new seed for this run, which the result and the Log report: typing it back repeats the run
+    const ui4=RV.ui.logEntries().slice(before4).map(e=>e.msg).join('\n');
+    check(Number.isSafeInteger(wy4.o.seed) && wy4.o.seed>=0 && wy4.o.seed<=4294967295 && wy4.o.seed!==20261026,'A blank seed did not draw a new one: '+wy4.o.seed);
+    check(wy4.results.seed===wy4.o.seed,'The search result reports a different seed than the job carried: '+(wy4.results && wy4.results.seed)+' vs '+wy4.o.seed);
+    check(ui4.includes('seed '+wy4.o.seed+'.'),'The Log does not report the drawn seed');
+    record('A blank seed draws one, reported in the Log and in the result (a stopped result carries it too)',{seed:wy4.o.seed});
 
     // a shaped shell: the kernel is compiled with neighbour vectors and charges the angles
-    set('#sv-wy-constraints','Pb O 6 1.9/2.9 oct');set('#sv-wy-iterations','60');set('#sv-wy-restarts','1');set('#sv-wy-seed','');await frame();
+    // the window's diameter (4.8 A) is below the shortest cell edge (4.9 A): each of the 4 O of the cell can be a
+    // neighbour of a Pb once at most, so no structure can give Pb 6 of them; the search must say so
+    set('#sv-wy-constraints','Pb O 6 1.9/2.4 oct');set('#sv-wy-iterations','60');set('#sv-wy-restarts','1');set('#sv-wy-seed','20261026');await frame();
     check(!/not a shape|needs exactly/.test(q('#sv-wy-cstat').textContent),'The octahedron line was refused: '+q('#sv-wy-cstat').textContent);
     set('#sv-wy-constraints','Pb O 4 1.9/2.9 oc');await frame();
     check(/needs exactly 6 neighbours/.test(q('#sv-wy-cstat').textContent),'A wrong count for the shape was not reported: '+q('#sv-wy-cstat').textContent);
-    set('#sv-wy-constraints','Pb O 6 1.9/2.9 oct');await frame();
+    set('#sv-wy-constraints','Pb O 6 1.9/2.4 oct');await frame();
     check(!q('#sv-wy-shapeWeight').disabled && !q('#sv-wy-polyMoves').disabled,'Shape weight / Polyhedron moves stay disabled with a shaped, counted rule');
     set('#sv-wy-shapeWeight','2');set('#sv-wy-polyMoves','30');await frame();
     const before2=RV.ui.logEntries().length;
@@ -134,16 +144,14 @@
     const wy2=RV.solve.state.wy,log2=RV.ui.logEntries().slice(before2).map(e=>e.msg).join('\n')+'\n'+((wy2 && wy2.log) || []).join('\n');
     check(/octahedral shell/.test(log2),'The constraint log does not name the shape');
     check(/angle errors weighted 2 x/.test(log2),'The Shape weight did not reach the search');
-    check(wy2 && !wy2.error && wy2.sols && wy2.sols.length && !/marker not found|WGSL|validation/i.test(log2),'The shaped search failed: '+(wy2 && wy2.error)+'\n'+log2.slice(-1200));
-    record('a shaped coordination shell compiles and runs on the GPU',{assignment:wy2.sols[0].assignment});
+    // No structure can meet this octahedron (see above): the shaped kernel ran when every candidate is rejected for it,
+    // whatever the GPU. The rejected run keeps no structure (it was judged) and names its seed.
+    check(wy2 && wy2.error && /Every candidate breaks a final distance or coordination constraint/.test(wy2.error) && /do not have 6 partner\(s\)/.test(wy2.error) && !wy2.sols && !/marker not found|WGSL|validation/i.test(log2),'The shaped search did not run its octahedron to a verdict: '+(wy2 && (wy2.error || wy2.salvaged))+'\n'+log2.slice(-1200));
+    check(wy2.o && wy2.o.seed===20261026 && /Seed 20261026: type it into Seed/.test(q('#sv-wy-sol').textContent),'The failed run does not name its seed: '+q('#sv-wy-sol').textContent.slice(0,300));
+    record('a shaped coordination shell compiles and runs on the GPU, and rejects what breaks it');
     // the form's percentage reaches the search, for a counted shell; the first run (0 %, bare rules) had none
     check(/Polyhedron moves: 30 %/.test(log2) && !/Polyhedron moves/.test(log),'Polyhedron moves did not follow the form: '+(log2.match(/Polyhedron[^\n]*/) || ['none'])[0]);
     record('Polyhedron moves follow the form, for a counted shell only');
-    // a blank field draws a new seed for this run, which the result and the Log report: typing it back repeats the run
-    check(Number.isSafeInteger(wy2.o.seed) && wy2.o.seed>=0 && wy2.o.seed<=4294967295 && wy2.o.seed!==20261026,'A blank seed did not draw a new one: '+wy2.o.seed);
-    check(wy2.results.seed===wy2.o.seed,'The search result reports a different seed than the job carried: '+(wy2.results && wy2.results.seed)+' vs '+wy2.o.seed);
-    check(log2.includes('seed '+wy2.o.seed+'.'),'The Log does not report the drawn seed');
-    record('A blank seed draws one, reported in the Log and in the result (a kept result carries it too)',{seed:wy2.o.seed});
 
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

@@ -787,11 +787,13 @@ RV.solve = (function () {
     W.onmessage = function (e) {
       var m = e.data || {};
       if (run !== SV.wyRun) return;
-      if (m.type === 'wy-error' || m.type === 'cf-error') finishWy(m.message);
+      if (m.type === 'wy-error' || m.type === 'cf-error') finishWy(m.message, !!m.rejected);
       else if (m.type === 'wy-info' || m.type === 'cf-info') ui.log('Wyckoff search: ' + m.message, 'info');
       else if (m.type === 'wy-log') run.log.push(m.message);   // kept whole for the History; the Log gets a summary at the end (wyLogSummary)
       else if (m.type === 'wy-start' || m.type === 'cf-wyckoff-start') progress('wy', -1, zTag(m) + 'preparing…');
       else if (m.type === 'wy-partial') { if (m.solution) run.partials.push(m.solution); }
+      // a Z the worker rejected: its live best is not a structure to keep if the run ends without a final result
+      else if (m.type === 'wy-zrejected') { if (run.live && run.live.z === m.z) run.live = null; }
       else if (m.type === 'wy-refining') { var rl = 'Refining the best structure' + (Number.isFinite(m.z) ? ' (Z = ' + m.z + ')' : '') + '… please wait'; progress('wy', -1, rl); busyLabel(rl); }
       else if (m.type === 'wy-progress') {
         if (Array.isArray(m.bestSites) && m.bestSites.length && Number.isFinite(m.best))
@@ -836,14 +838,16 @@ RV.solve = (function () {
   function salvagedWy(run, why) {
     var sols = run.partials.slice(), live = run.live;
     if (live && !sols.some(function (s) { return s.z === live.z; }))
-      sols.push({ z: live.z, assignment: live.assignment, searchCC: Number.isFinite(live.cc) ? live.cc : live.best, refinement: null, ranked: false, unrefined: true, stopped: true,
+      sols.push({ z: live.z, assignment: live.assignment, searchCC: Number.isFinite(live.cc) ? live.cc : live.best, refinement: null, ranked: false, unrefined: true, stopped: !!run.stopped,
                   sites: live.sites.map(function (s) { return { element: s.element, wyckoff: s.wyckoff, multiplicity: s.multiplicity, siteSymmetry: s.siteSymmetry, x: s.x, y: s.y, z: s.z }; }) });
     if (!sols.length) return null;
     function merit(s) { var R = s.refinement && Number.isFinite(s.refinement.R) ? s.refinement.R : null; return R !== null ? [0, R] : [1, Number.isFinite(s.searchCC) ? -s.searchCC : Infinity]; }
     sols.sort(function (p, q) { var a = merit(p), b = merit(q); return (a[0] - b[0]) || (a[1] - b[1]); });
     var s0 = sols[0];
     // A kept or stopped result is still a result of that run: it carries the seed, so it can be repeated as well.
-    return { sites: s0.sites, refinement: s0.refinement, z: s0.z, solutions: sols, stopped: true, salvaged: why || 'Stopped.',
+    // stopped: whether the user pressed Stop (a crash is not a stop), stopPressed marking that it says so (wyStop);
+    // the solutions carry their own flags
+    return { sites: s0.sites, refinement: s0.refinement, z: s0.z, solutions: sols, stopped: !!run.stopped, stopPressed: !!run.stopped, salvaged: why || (run.stopped ? 'Stopped.' : 'No final result.'),
              wyckoffResult: { assignment: s0.assignment, searchCC: s0.searchCC, ranked: s0.ranked }, distanceConstraints: run.vc ? run.vc.windows : [],
              seed: run.o.seed };
   }
@@ -861,18 +865,49 @@ RV.solve = (function () {
     var c = list.filter(function (x) { return x && x.assignment === s.assignment; })[0];
     return !!(c && c.screenedOnly);
   }
-  /* What Stop did to the chosen solution sol of the Wyckoff result R, for the panel and the report; '' when the run was
-     not stopped. Its own search cut short (sol.stopped), or complete in a run that stopped elsewhere: then the values
-     of Z left unsearched or cut short (results.zStopped, from 2.50.4). The single-solution form of a result has no
-     per-solution flag and takes the run's. */
+  /* What Stop did to a Wyckoff result R (SV.wy, or the copy a History record keeps), decided here once for every reader:
+     the result panel, Save results, the closing message and History. -> {stopped, salvaged, known, skipped, cut}.
+     - salvaged: the worker gave no final result (a second Stop, a crash) and the page kept what it had received;
+       stopped is then whether the user pressed Stop.
+     - From 2.50.4 the worker names the values of Z that Stop left unsearched or cut short (results.zStopped).
+     - An older result with a list of solutions: the cut ones are those flagged per solution. Values of Z it left
+       unsearched are not named: such a result cannot tell them from values a hard error left out. known is false when
+       the run was marked stopped and no solution shows the stop.
+     - The single-solution form has only the run's flag. */
+  function wyStop(R) {
+    var r = (R && R.results) || R || {}, out = { stopped: !!(r.stopped || (R && R.stopped)), salvaged: (R && R.salvaged) || r.salvaged || null, known: false, skipped: [], cut: [] };
+    // a kept result says whether Stop was pressed (stopPressed, from 2.51.0); an older one was always marked stopped,
+    // so its reason decides: a Stop message, or a crash or an error, which is not a stop
+    if (out.salvaged) { out.stopped = r.stopPressed != null ? !!r.stopPressed : /^Stopped\b/.test(out.salvaged); return out; }
+    var zs = r.zStopped, sols = Array.isArray(r.solutions) && r.solutions.length ? r.solutions : null;
+    if (zs && Array.isArray(zs.skipped) && Array.isArray(zs.cut)) {
+      out.skipped = zs.skipped.slice(); out.cut = zs.cut.slice(); out.known = true; out.stopped = !!(out.skipped.length || out.cut.length); return out;
+    }
+    if (!sols) return out;
+    out.cut = sols.filter(function (s) { return s.stopped; }).map(function (s) { return s.z; });
+    out.known = out.cut.length > 0; out.partial = out.known;   // the cut ones only: unsearched ones cannot be told
+    out.stopped = out.stopped || out.cut.length > 0;
+    return out;
+  }
+  function zStopList(st) {
+    var parts = [];
+    if (st.skipped.length) parts.push('not searched: Z = ' + st.skipped.join(', '));
+    if (st.cut.length) parts.push('cut short: Z = ' + st.cut.join(', '));
+    if (st.partial) parts.push('a result saved before version 2.50.4 does not record the values of Z left unsearched');
+    return parts.join('; ');
+  }
+  // The run's status for History: 'Stopped', 'Kept after failure' (a crash, no Stop pressed) or '' (ended normally).
+  function wyStatus(R) { var st = wyStop(R); return st.stopped ? 'Stopped' : st.salvaged ? 'Kept after failure' : ''; }
+  // The run in a few words, for History's Stopped row: '' when not stopped.
+  function wyStopSummary(R) { var st = wyStop(R); return st.stopped ? 'yes' + (st.known ? ' (' + zStopList(st) + ')' : '') : ''; }
+  /* What Stop did to the chosen solution sol of R, in one sentence for the panel and Save results; '' when nothing. */
   function stopNote(sol, R) {
-    var own = sol && sol.stopped != null ? !!sol.stopped : !!R.stopped;
+    var st = wyStop(R);
+    if (st.salvaged) return st.salvaged + (/[.!?]$/.test(st.salvaged) ? '' : '.') + ' Kept the best structure received before the search ended' + (sol && sol.unrefined ? '; this one has search coordinates only (no quench, no refinement)' : '') + '. The choice is provisional.';
+    if (!st.stopped) return '';
+    var own = sol && sol.stopped != null ? !!sol.stopped : st.known ? st.cut.indexOf(sol && sol.z) >= 0 : true;
     if (own) return 'Stopped early: the search for this Z did not run to its end (a wave or its quench was skipped or cut short), the choice is provisional.';
-    if (!R.stopped) return '';
-    var zs = R.results && R.results.zStopped, parts = [];
-    if (zs && zs.skipped && zs.skipped.length) parts.push('not searched: Z = ' + zs.skipped.join(', '));
-    if (zs && zs.cut && zs.cut.length) parts.push('cut short: Z = ' + zs.cut.join(', '));
-    return 'Stopped: the search for this Z ran to its end; ' + (parts.length ? parts.join('; ') : 'the run was stopped after it') + '.';
+    return 'Stopped: the search for this Z ran to its end; ' + (st.known ? zStopList(st) : 'a result saved before version 2.50.4 does not record which values of Z the stop affected') + '.';
   }
   function screenedTag(s, r) { return screenedOnly(s, r) ? ' <span class="sub sv-warn" title="' + esc(SCREENED_TIP) + '">not fully searched</span>' : ''; }
   function wyLogSummary(run) {
@@ -881,7 +916,8 @@ RV.solve = (function () {
     lines.forEach(function (l) { ui.log('  ' + l, /^Warning|WARNING|dropped|refused|failed/.test(l) ? 'warn' : 'info'); });
     if (run.log.length) ui.log('  ' + plural(run.log.length, 'line') + ' of search log in History (Search log).', 'info');
   }
-  function finishWy(err) {
+  // rejected: the worker searched and found no structure it could stand behind; nothing it showed on the way is kept
+  function finishWy(err, rejected) {
     var run = SV.wyRun;
     if (!run) return;
     SV.wyRun = null;
@@ -891,12 +927,13 @@ RV.solve = (function () {
     syncRun();
     wyLogSummary(run);
     var dt = ((performance.now() - run.t0) / 1000).toFixed(1), r = run.results;
-    if (err || !r) {
+    if ((err || !r) && !rejected) {
       var kept = salvagedWy(run, err);
-      if (kept) { r = kept; ui.log('Wyckoff search: ' + (err || 'no final result') + ' Kept the best structure already received (' + plural(kept.solutions.length, 'solution') + ').', 'warn'); err = null; }
+      if (kept) { var said = err || 'No final result'; r = kept; ui.log('Wyckoff search: ' + said + (/[.!?]$/.test(said) ? '' : '.') + ' Kept the best structure already received (' + plural(kept.solutions.length, 'solution') + ').', 'warn'); err = null; }
     }
     if (err || !r) {
-      SV.wy = { error: err || 'No structure.', stamp: run.I.stamp, log: run.log };
+      // the options (and so the seed) stay with a failed run, so it can be repeated exactly
+      SV.wy = { error: err || 'No structure.', stamp: run.I.stamp, log: run.log, o: run.o };
       ui.toast('Wyckoff search: ' + (err || 'no structure.'), run.stopped ? 'info' : 'err');
       renderWyOut();
       return;
@@ -905,13 +942,16 @@ RV.solve = (function () {
     // a screening score is not a search result: the fully searched solutions come first, the default pick among them
     sols.forEach(function (s) { if (screenedOnly(s, r)) s.screenedOnly = true; });
     sols = sols.filter(function (s) { return !s.screenedOnly; }).concat(sols.filter(function (s) { return s.screenedOnly; }));
-    SV.wy = { results: r, sols: sols, pick: 0, formula: run.formula, vc: run.vc, o: run.o, I: run.I, stamp: run.I.stamp, stopped: !!r.stopped, salvaged: r.salvaged || null, seconds: dt, note: run.inp.note, n: run.inp.hklList.length, log: run.log };
+    SV.wy = { results: r, sols: sols, pick: 0, formula: run.formula, vc: run.vc, o: run.o, I: run.I, stamp: run.I.stamp, stopped: wyStop(r).stopped, salvaged: r.salvaged || null, seconds: dt, note: run.inp.note, n: run.inp.hklList.length, log: run.log };
     var record=RV.fitHistory && RV.fitHistory.solution('wy',SV.wy);
     if(record)SV.wy.historyId=record.id;
     solutionSelection.wy = null; if (RV.layout && RV.layout.latestStructure) RV.layout.latestStructure('wy');
     var s0 = sols[0], R = s0.refinement && Number.isFinite(s0.refinement.R) ? s0.refinement.R : NaN;
-    ui.toast('Wyckoff search of ' + run.I.phaseName + (r.stopped ? ' (stopped)' : '') + ': ' + (prettyAssign(s0.assignment) || '?') + (Number.isFinite(s0.z) ? ', Z = ' + s0.z : '') + (Number.isFinite(R) ? ', wR(F²) = ' + pct(R) : '') + (s0.screenedOnly ? ' (not fully searched: the run was stopped)' : '') +
-             (sols.length > 1 ? '; ' + sols.length + ' solutions, one per Z' : '') + ', ' + dt + ' s.', s0.screenedOnly ? 'warn' : 'ok');
+    // stopped, kept after a failure, or both (Stop, then a crash): each said, unless the reason is the stop itself
+    var keptAfter = SV.wy.salvaged && !/^Stopped\b/.test(SV.wy.salvaged) ? 'kept after: ' + SV.wy.salvaged.replace(/[.!?]$/, '') : '';
+    var how = SV.wy.stopped || keptAfter ? ' (' + [SV.wy.stopped ? 'stopped' : '', keptAfter].filter(Boolean).join('; ') + ')' : '';
+    ui.toast('Wyckoff search of ' + run.I.phaseName + how + ': ' + (prettyAssign(s0.assignment) || '?') + (Number.isFinite(s0.z) ? ', Z = ' + s0.z : '') + (Number.isFinite(R) ? ', wR(F²) = ' + pct(R) : '') + (s0.screenedOnly ? ' (not fully searched: the run was stopped)' : '') +
+             (sols.length > 1 ? '; ' + sols.length + ' solutions, one per Z' : '') + ', ' + dt + ' s.', s0.screenedOnly || SV.wy.salvaged ? 'warn' : 'ok');
     SV.shown = 'wy';
     renderWyOut(); renderStOut();
   }
@@ -1440,11 +1480,11 @@ RV.solve = (function () {
     var R = SV.wy;
     function none(msg) { el.innerHTML = msg; if (sitesEl) sitesEl.innerHTML = '<p class="hint">No Wyckoff solution yet.</p>'; if (sum) sum.textContent = ''; }
     if (!R) { none(SV.ints ? '<p class="hint">Run the Wyckoff search.</p>' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'); return; }
-    if (R.error) { none('<p class="sv-warn">' + esc(R.error) + '</p>'); return; }
+    // a failed run names its seed, so it can be repeated (typed into Seed)
+    if (R.error) { none('<p class="sv-warn">' + esc(R.error) + '</p>' + (R.o && R.o.seed != null ? '<p class="sub">Seed ' + esc(String(R.o.seed)) + ': type it into Seed to repeat this run.</p>' : '')); return; }
     var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {}, screened = screenedOnly(sol, R.results), stopped = stopNote(sol, R);
     if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R) + (screened ? ', not fully searched' : '');
-    var h = (R.salvaged ? '<p class="sv-warn">' + esc(R.salvaged) + ' Kept the best structure received before the search ended' + (sol.unrefined ? '; this one has search coordinates only (no quench, no refinement)' : '') + '. The choice is provisional.</p>' :
-             stopped ? '<p class="sv-warn">' + esc(stopped) + '</p>' : '') +
+    var h = (stopped ? '<p class="sv-warn">' + esc(stopped) + '</p>' : '') +
       '<dl class="sv-dl"><dt>Formula unit</dt><dd>' + esc(R.formula) + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (Number.isFinite(sol.rho) ? ', ρ = ' + f(sol.rho, 3) + ' g/cm³' : '') + '</dd>' +
         '<dt>Assignment</dt><dd>' + esc(prettyAssign(sol.assignment) || '?') + screenedTag(sol, R.results) + '</dd>' +
         (screened ? '<dt>Caution</dt><dd class="sv-warn">Not fully searched: ' + esc(SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1)) + ', not that of a full search.</dd>' : '') +
@@ -1737,5 +1777,5 @@ RV.solve = (function () {
   }
 
   return { init: init, running: running, stop: stop, report: report, render: render, saveHkl:saveHkl, hklWhy:hklWhy, staleNote:staleNote, autoExtract:autoExtract, probeGPU:probeGPU, budgetFor:budgetFor, gpuBudget:gpuBudget, state: SV, cfDensityData: cfDensityData, renderDensityMap: renderDensityMap, symopsFor: symopsFor, parseFormula: parseFormula,
-           validateConstraints: validateConstraints, assignCf: assignCf,renderSelectedSolution:renderSelectedSolution,adoptSolution:adoptSolution,reportSelected:function(){var k=RV.layout && RV.layout.structureKind();return withSolution(k,function(){return report(k);});},archive:archive,archiveFingerprint:archiveFingerprint,restoreArchive:restoreArchive,exportTo:exportTo };
+           validateConstraints: validateConstraints, assignCf: assignCf,renderSelectedSolution:renderSelectedSolution,adoptSolution:adoptSolution,reportSelected:function(){var k=RV.layout && RV.layout.structureKind();return withSolution(k,function(){return report(k);});},archive:archive,archiveFingerprint:archiveFingerprint,restoreArchive:restoreArchive,exportTo:exportTo,wyStop:wyStop,wyStatus:wyStatus,wyStopSummary:wyStopSummary,stopNote:stopNote };
 })();
