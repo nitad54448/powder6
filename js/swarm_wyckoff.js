@@ -2094,8 +2094,9 @@ async function runWyckoffSearch(o) {
             for (let i = 0; i < numParticles; i++) curFit[i] = gBestFit[assignOf[i]]; const movableOf = assignments.map((_, A) => { const m = [], nS = T.siteCount[A]; for (let s = 0; s < nS; s++) { const pb = (A * T.maxSites + s) * 12; if (T.siteProj[pb] + T.siteProj[pb + 4] + T.siteProj[pb + 8] > 1e-6) m.push(s); } return m; }); const quenchPropose = (i, base, sd) => { const mov = movableOf[assignOf[i]]; proposals.set(positions.subarray(base, base + coordsPerParticle), base); const pick = mov.length > 1 && RANDOM() < 0.75 ? [mov[Math.floor(RANDOM() * mov.length)]] : mov; for (let m = 0; m < pick.length; m++) for (let c = 0; c < 3; c++) { const k = pick[m] * 3 + c, x = positions[base + k] + swGaussian() * sd; proposals[base + k] = x - Math.floor(x); } };
 
             const steps = SW_DEFAULTS.quenchSteps;
+            let interruptedAt = -1;    // the step at which Stop ended the quench, if it did
             for (let q = 0; q < steps; q++) {
-                if (o.shouldStop && o.shouldStop()) { stopped = true; break; }
+                if (o.shouldStop && o.shouldStop()) { stopped = true; interruptedAt = q; break; }
                 const t = steps > 1 ? q / (steps - 1) : 1;
                 const sd = SW_DEFAULTS.quenchStep0 *
                     Math.pow(SW_DEFAULTS.quenchStep1 / SW_DEFAULTS.quenchStep0, t);
@@ -2129,12 +2130,18 @@ async function runWyckoffSearch(o) {
                 if (before[A] > leadBefore) leadBefore = before[A];
                 if (gBestCC[A] > leadAfter) leadAfter = gBestCC[A];
             }
-            say(`Quench: ${live.length} assignment(s) at full resolution; ` +
+            // A quench ended by Stop says so, and draws no conclusion from the steps it did not run.
+            const cut = interruptedAt >= 0;
+            say((cut ? `Quench interrupted by Stop after ${interruptedAt} of ${steps} step(s): `
+                     : 'Quench: ') +
+                `${live.length} assignment(s) at full resolution; ` +
                 (moved
                     ? `${moved} improved, largest ${(biggest * 100).toFixed(2)} pts of wR2; `
                     : 'none improved; ') +
                 (leadAfter - leadBefore > 5e-5
                     ? `best wR2 ${((1 - leadBefore) * 100).toFixed(2)}% -> ${((1 - leadAfter) * 100).toFixed(2)}%.`
+                    : cut
+                    ? `best wR2 unchanged at ${((1 - leadAfter) * 100).toFixed(2)}%; the coordinates are not fully polished.`
                     : `best wR2 unchanged at ${((1 - leadAfter) * 100).toFixed(2)}%. The coordinates are at the ` +
                       `bottom of their basins, so anything still wrong is the basin, not the polish.`));
         }
@@ -2464,6 +2471,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
                 `go on to the full search.`);
             waves.push(...stageWaves(kept, 'search'));
         }
+        // A Stop that came while nothing polled it (a re-score, or a quench with nothing to
+        // polish) ends the run here, not at the first generation of the next wave.
+        if (!stopped && o.shouldStop && o.shouldStop()) stopped = true;
     }
     // Stopped before every assignment had its full search -- during the
     // screening, or during an early full-search wave with the screened winners

@@ -1431,7 +1431,7 @@ RV.solve = (function () {
     var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {}, screened = screenedOnly(sol, R.results);
     if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R) + (screened ? ', not fully searched' : '');
     var h = (R.salvaged ? '<p class="sv-warn">' + esc(R.salvaged) + ' Kept the best structure received before the search ended' + (sol.unrefined ? '; this one has search coordinates only (no quench, no refinement)' : '') + '. The choice is provisional.</p>' :
-             R.stopped ? '<p class="sv-warn">Stopped early: the quench was skipped, the choice is provisional.</p>' : '') +
+             R.stopped ? '<p class="sv-warn">Stopped early: the quench was skipped or interrupted, the choice is provisional.</p>' : '') +
       '<dl class="sv-dl"><dt>Formula unit</dt><dd>' + esc(R.formula) + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (Number.isFinite(sol.rho) ? ', ρ = ' + f(sol.rho, 3) + ' g/cm³' : '') + '</dd>' +
         '<dt>Assignment</dt><dd>' + esc(prettyAssign(sol.assignment) || '?') + screenedTag(sol, R.results) + '</dd>' +
         (screened ? '<dt>Caution</dt><dd class="sv-warn">Not fully searched: ' + esc(SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1)) + ', not that of a full search.</dd>' : '') +

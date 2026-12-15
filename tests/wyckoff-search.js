@@ -98,7 +98,9 @@
     while(RV.solve.state.wyRun){if(Date.now()>end3)throw Error('The search stopped in its quench did not finish');await wait(250);}
     const wy3=RV.solve.state.wy,log3=((wy3 && wy3.log) || []).join('\n');
     check(stopSent && wy3 && !wy3.error && wy3.sols && wy3.sols.length,'No result from the search stopped in its quench: '+(wy3 && wy3.error));
-    check(/Quench:/.test(log3) && !/Stopped: re-scored/.test(log3),'The stop did not come during the quench: '+log3.slice(-800));
+    // the search must have seen the stop, in its quench: a stop that arrived after the quench would pass the checks below untested
+    check(wy3.results.stopped && /Quench interrupted by Stop after \d+ of \d+ step/.test(log3) && !/Stopped: re-scored/.test(log3),'The stop did not come during the quench: '+log3.slice(-800));
+    check(/quench was skipped or interrupted/.test(q('#sv-wy-sol').textContent),'The panel does not say the quench was interrupted: '+q('#sv-wy-sol').textContent.slice(0,300));
     const cands3=(wy3.results.wyckoffResult && wy3.results.wyckoffResult.candidates) || [];
     check(!wy3.sols[0].screenedOnly && cands3.length && !cands3[0].screenedOnly,'A wave stopped in its quench is reported as not fully searched: '+JSON.stringify(cands3.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
     record('A stop during the quench leaves the searched wave fully searched',{assignment:wy3.sols[0].assignment});
@@ -112,7 +114,7 @@
     const end4=Date.now()+200000;
     while(RV.solve.state.wyRun){if(Date.now()>end4)throw Error('The search cut short did not finish');await wait(250);}
     const wy4=RV.solve.state.wy,log4=((wy4 && wy4.log) || []).join('\n'),cands4=(wy4 && wy4.results.wyckoffResult && wy4.results.wyckoffResult.candidates) || [];
-    check(cutSent && wy4 && !wy4.error && wy4.sols && wy4.sols.length && /Stopped: re-scored/.test(log4),'The search was not stopped during its generations: '+(wy4 && wy4.error)+'\n'+log4.slice(-800));
+    check(cutSent && wy4 && !wy4.error && wy4.sols && wy4.sols.length && wy4.results.stopped && /Stopped: re-scored/.test(log4),'The search was not stopped during its generations: '+(wy4 && wy4.error)+'\n'+log4.slice(-800));
     check(wy4.sols[0].screenedOnly && cands4.length && cands4.every(c=>c.screenedOnly),'A wave cut short is reported as fully searched: '+JSON.stringify(cands4.slice(0,4).map(c=>[c.assignment,!!c.screenedOnly])));
     record('A stop during the generations leaves the wave not fully searched');
 

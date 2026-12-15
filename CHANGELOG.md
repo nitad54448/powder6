@@ -2,6 +2,12 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.50.2 - 15 December 2026
+
+1. **Stopped Wyckoff search, messages.** After a stop during the quench, the result panel said "the quench was skipped"; it now says "skipped or interrupted". The search log said "Quench: … The coordinates are at the bottom of their basins" even when Stop had ended the quench before it ran a step; it now says "Quench interrupted by Stop after N of 600 steps" and draws no conclusion about the basins.
+2. **Stopped Wyckoff search, late stop.** A Stop that came while no part of the search was checking for it (the full-resolution re-score after the screening, or a quench with no candidate to polish) was seen only at the first generation of the next wave, which was set up first. The run now ends at the end of the wave in which Stop was pressed.
+3. **Validation.** The wyckoff-search page checks that its two stopped runs were stopped, the first in its quench, and the wording of the panel. A Node test checks the order of the code that decides whether a stopped wave was fully searched, so that GitHub Actions, which has no GPU, covers it too.
+
 ## 2.50.1 - 15 December 2026
 
 1. **Stopped Wyckoff search.** In 2.50.0, Stop pressed during the quench, after a full-search wave had had all its generations and restarts, marked that wave "not fully searched". Its candidates were then ranked with the screened-only ones, and a screened-only candidate with a higher figure could be chosen ahead of a searched one. Only a stop during the generations now marks the wave.

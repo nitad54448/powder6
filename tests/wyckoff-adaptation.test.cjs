@@ -117,6 +117,17 @@ test('a wave of fixed points only (NaCl, CaF2) is scored, not refused as a kerne
   assert.throws(()=>context.swCheckSpread(same,64,true,refl),/Every chain scored exactly/);
   assert.throws(()=>context.swCheckSpread(new Float32Array(64).fill(-Infinity),64,false,refl),/no finite fitness/);
 });
+// The wyckoff-search page stops the real (WebGPU) search in its generations and in its quench; CI has no GPU, so
+// this checks the order of the code that decides it: the flag is taken after the generations, before the quench.
+test('a full-search wave is marked not fully searched by a stop in its generations, not by one in its quench',()=>{
+  const src=read('js/swarm_wyckoff.js'),at=s=>{const i=src.indexOf(s);assert.ok(i>0,'missing: '+s);return i;};
+  const cut=at('const searchCut = stopped;'),quench=at('await quench(waves[wi].ids);'),push=at("if (wave.stage === 'search') pushResults(wave.ids, searchCut);");
+  assert.ok(cut<quench && quench<push,'searchCut must be taken before the quench and used by pushResults');
+  const poll='if (o.shouldStop && o.shouldStop()) { stopped = true; break; }',genPoll=src.lastIndexOf(poll,cut);
+  assert.ok(genPoll>at('async function quench('),'the last stop poll before searchCut is the generation loop');
+  assert.doesNotMatch(src.slice(genPoll+poll.length,cut),/shouldStop|stopped = true/,'nothing between the generations and searchCut may set stopped');
+  assert.ok(src.indexOf('if (!stopped && o.shouldStop && o.shouldStop()) stopped = true;',push)>push,'a stop no poll saw ends the run at the end of the wave');
+});
 test('the Helper writes a nearest-distance rule from a molecule only when it holds both ways round',()=>{
   const h=vm.createContext({console});
   h.RV={state:{S:{}},ui:{esc:x=>x,parseNum:Number},solve:{},bus:{on(){}}};
