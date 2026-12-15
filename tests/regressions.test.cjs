@@ -1337,6 +1337,14 @@ test('compressed projects retain datasets, observations and restorable history',
   assert.deepEqual(Array.from(a.S.datasets[0].y),Array.from(a.ds.y));
   a.context.RV.fitHistory.restore(r.id);assert.equal(a.S.datasets[0].p.bkg0,r.datasets[0].p.bkg0);
 });
+test('History Set reports a link it drops in its own words, not as an opened project',()=>{
+  const a=fitted(),h=a.context.RV.fitHistory,r=h.complete(h.begin([a.ds],false),[a.ds]);
+  h.find(r.id).options.parameterLinks=[{id:'gone',source:{datasetId:a.ds.id,name:'p1.Nowhere.x'},target:{datasetId:a.ds.id,name:'zero'},factor:1,offset:0}];
+  a.messages.length=0;h.restore(r.id);
+  assert.equal(a.S.parameterLinks.length,0);
+  assert.ok(a.messages.some(m=>m.kind==='warn' && /^Calculation \S+ was set, but 1 of its settings was not usable/.test(m.message)),JSON.stringify(a.messages));
+  assert.ok(!a.messages.some(m=>/project was read/.test(m.message)),JSON.stringify(a.messages));
+});
 
 test('every method fits from each dataset current values without a source override', () => {
   const a=model();

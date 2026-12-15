@@ -70,8 +70,12 @@
       const kept=sv.ints;St.setParam('zero',(zero0||0)+0.01,[ds]);await frame();
       check(sv.ints===kept && kept,'Structure hidden: the intensities were expected to stay in place');
       check(q('[data-fo="run"]').disabled && /values changed/.test(q('[data-fo="run"]').title),'Structure hidden: Compute the map is enabled on intensities of values since changed: '+q('[data-fo="run"]').title);
+      // saved now and read back (a project reopened): the values it is compared with are then the changed ones, so the
+      // archive must say it is out of date
+      const saved=RV.solve.archive(false);check(saved.ints && saved.ints.stale===true,'Outdated intensities were saved as current');
+      RV.solve.restoreArchive(saved,{silent:true});check(/values changed/.test(RV.solve.staleNote()),'Outdated intensities read back from a project are taken as current: '+RV.solve.staleNote());
       St.setParam('zero',zero0,[ds]);await RV.cmd.fit();
-      record('Structure hidden: kept intensities of changed values disable the map');
+      record('Structure hidden: kept intensities of changed values disable the map, also once saved and read back');
     }
     RV.app.showTab('structure');await frame();
     {const end=Date.now()+8000;while(q('[data-fo="run"]').disabled&&Date.now()<end)await wait(50);}

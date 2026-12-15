@@ -412,7 +412,7 @@ function wyCoordinationFromWindows(windows) {
 /**
  * The order of the per-Z solutions, best first. A refined wR ranks above the
  * search fitness, which is not on the same scale; and a pick that only had the
- * screening (screenedOnly: the run was stopped before its full search) ranks
+ * screening or part of the full search (screenedOnly: the run was stopped) ranks
  * after every fully searched one, whatever its figure.
  */
 function wySolutionOrder(p, q) {

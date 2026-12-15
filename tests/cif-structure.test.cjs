@@ -118,6 +118,17 @@ test('a structure on rhombohedral axes is carried to the hexagonal setting; a co
   assert.equal(hex.note, '');
   assert.equal(hex.ph.atoms[0].site.mult, 6);
 });
+test('Atoms from CIF converts sites on rhombohedral axes even when the file gives no cell', () => {
+  const ctx = app(), St = ctx.RV.state;
+  const ph = ctx.RV.cmd.phaseFromCif(structureCif('R -3 m H', 166, [4.38, 4.38, 30.5, 90, 90, 120], ['Bi1 Bi 0 0 0.4']), 'hex.cif').ph;
+  St.addPhase(ph);
+  const text = ['data_x', "_symmetry_space_group_name_H-M 'R -3 m :R'", '_symmetry_Int_Tables_number 166', 'loop_', '_atom_site_label', '_atom_site_type_symbol',
+    '_atom_site_fract_x', '_atom_site_fract_y', '_atom_site_fract_z', 'Bi1 Bi 0.4 0.4 0.4'].join('\n') + '\n';
+  assert.equal(ctx.CifStructure.parse(text).cell, null, 'the file has no cell');
+  const r = ctx.RV.cmd.atomsFromCifText(ph, text, 'replace'), k = ph.key + '.Bi1.';
+  assert.deepEqual(['x', 'y', 'z'].map(q => +ph.v[k + q].toFixed(9)), [0, 0, 0.4], 'rhombohedral (0.4, 0.4, 0.4) is hexagonal (0, 0, 0.4)');
+  assert.ok(r.notes.some(n => /hexagonal setting/.test(n)), r.notes.join(' | '));
+});
 
 test('a GSAS BANK line without a type is STD (10I8), not ESD', () => {
   const ctx = app(), counts = Array.from({ length: 20 }, (_, i) => 100 + i), row = a => a.map(v => String(v).padStart(8)).join('');

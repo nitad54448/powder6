@@ -1667,7 +1667,8 @@ RV.state = (function () {
     S.disabledPhases=pj.disabledPhases || [];S.parameterLinks=pj.parameterLinks;
     var dropped=pruneLinks(),warnings=(pj.warnings || []).slice();
     if(dropped)warnings.push(dropped+' parameter link'+(dropped===1?'':'s')+' naming a dataset or parameter the project does not hold were removed');
-    // pj.holdNotes: the caller (openProject) reports them itself, after the saved Log has replaced the current one
+    // pj.holdNotes: the caller reports them itself (openProject after the saved Log has replaced the current one,
+    // RV.fitHistory.restore in the words of a History restore)
     pj.notes=warnings;
     if(!pj.holdNotes){warnings.forEach(function(w){RV.ui.log('Project: '+w+'.','warn');});
       if(warnings.length)RV.ui.toast('The project was read, but '+warnings.length+' saved setting'+(warnings.length===1?' was':'s were')+' not usable and left out (see the Log).','warn');}

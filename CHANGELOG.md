@@ -2,6 +2,17 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.50.0 - 15 December 2026
+
+A second review of 2.49.9 found two errors that its corrections introduced and four smaller problems. 2.49.9 also changed behaviour (the setting that a space-group number alone selects, the ranking of a stopped Wyckoff search, method settings left out of a project), which semantic versioning numbers as a MINOR release: this release is 2.50.0.
+
+1. **Out-of-date intensities in a saved project.** In 2.49.9, an edit made after the WPPF fit (zero, a cell value) marked the extraction as out of date only by comparing it with the current values. A project saved after such an edit stored the extraction as current. When the project was opened, the comparison was made against the changed values, which were the current ones by then, so charge flipping, the Wyckoff search and the Fourier map ran on the old intensities without a warning. Such an extraction is now saved as out of date, and those calculations wait for a refit, as they do before saving.
+2. **Stopped Wyckoff search.** The full-search wave that a stop cut short was counted as fully searched, so a candidate searched for one or two generations was listed first and chosen ahead of better screened candidates. That wave is now counted as not fully searched and ranked with them by its figure. The label "screened only" is now "not fully searched", because it covers both cases.
+3. **Atoms from CIF.** A file whose space group is on rhombohedral axes (R -3 m :R) but which gives no cell had its sites read as hexagonal coordinates, with no message. They are now converted to the hexagonal setting, which does not need the cell, and the message says so.
+4. **History → Set.** When Set drops a parameter link that names a dataset or parameter that no longer exists, the message now says "Calculation N was set, but …". It used to say "The project was read, but …", although no project had been opened.
+5. **Housekeeping.** The list of Node suites in CLAUDE.md now includes `absorption`.
+6. **Validation.** Regressions in the cif-structure, regressions and wyckoff-adaptation suites and in the fourier page; the solve-fixes page checks the new label.
+
 ## 2.49.9 - 15 December 2026
 
 Corrections from a review of the whole program.

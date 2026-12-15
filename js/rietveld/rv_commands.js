@@ -232,10 +232,24 @@ RV.cmd = (function () {
   /* An R group given on rhombohedral axes (":R", ICSD's " R", a Hall symbol with "*", or a cell with a = b = c and
      alpha = beta = gamma): the program has the hexagonal setting only, so the cell and the sites are carried to the
      obverse hexagonal axes, a_H = a_R - b_R, b_H = b_R - c_R, c_H = a_R + b_R + c_R (International Tables A, 5.1),
-     x_H = P^-1 x_R. Changes cif in place; -> the note to show, or '' when the file is on hexagonal axes. */
+     x_H = P^-1 x_R. Changes cif in place; -> the note to show, or '' when the file is on hexagonal axes. A file without a
+     cell (Atoms from CIF) that names rhombohedral axes still has its sites converted: P^-1 does not depend on the cell. */
   function rhombohedralToHexagonal(cif, sg) {
-    if (!sg || sg.system !== 'rhombohedral' || !cif.cell) return '';
-    var c = cif.cell, named = /(?::|\s)R$/i.test(String(cif.sgName || '').trim()) || String(cif.sgHall || '').indexOf('*') >= 0;
+    if (!sg || sg.system !== 'rhombohedral') return '';
+    var named = /(?::|\s)R$/i.test(String(cif.sgName || '').trim()) || String(cif.sgHall || '').indexOf('*') >= 0;
+    var K = SGConvert, P = [1, 0, 1, -1, 1, 1, 0, -1, 1], Pi = K.inv3(P);
+    function sites() {
+      cif.atoms.forEach(function (at) {
+        var x = [at.x, at.y, at.z], y = [0, 1, 2].map(function (i) { var v = Pi[3 * i] * x[0] + Pi[3 * i + 1] * x[1] + Pi[3 * i + 2] * x[2]; v -= Math.floor(v + 1e-9); return Math.abs(v) < 1e-9 ? 0 : v; });
+        at.x = y[0]; at.y = y[1]; at.z = y[2];
+      });
+    }
+    if (!cif.cell) {
+      if (!named) return '';
+      sites();
+      return 'Sites on rhombohedral axes (the file gives no cell) converted to the hexagonal setting: x_H = P⁻¹ x_R (obverse)';
+    }
+    var c = cif.cell;
     if (named) ['b', 'c'].forEach(function (k) { if (!Number.isFinite(c[k])) c[k] = c.a; });
     if (named) ['beta', 'gamma'].forEach(function (k) { if (!Number.isFinite(c[k])) c[k] = c.alpha; });
     var lengths = ['a', 'b', 'c'].map(function (k) { return c[k]; }), angles = ['alpha', 'beta', 'gamma'].map(function (k) { return c[k]; });
@@ -244,12 +258,9 @@ RV.cmd = (function () {
       if (named) throw new Error('the space group ' + (cif.sgName || cif.sgHall) + ' is on rhombohedral axes, but the cell is not rhombohedral (a = b = c, α = β = γ < 120°)');
       return '';
     }
-    var K = SGConvert, P = [1, 0, 1, -1, 1, 1, 0, -1, 1], Pi = K.inv3(P), h = K.transformCell(c, P);
+    var h = K.transformCell(c, P);
     cif.cell = { a: h.a, b: h.a, c: h.c, alpha: 90, beta: 90, gamma: 120 };
-    cif.atoms.forEach(function (at) {
-      var x = [at.x, at.y, at.z], y = [0, 1, 2].map(function (i) { var v = Pi[3 * i] * x[0] + Pi[3 * i + 1] * x[1] + Pi[3 * i + 2] * x[2]; v -= Math.floor(v + 1e-9); return Math.abs(v) < 1e-9 ? 0 : v; });
-      at.x = y[0]; at.y = y[1]; at.z = y[2];
-    });
+    sites();
     return 'Rhombohedral axes (a = ' + c.a + ' Å, α = ' + c.alpha + '°) converted to the hexagonal setting: a = ' + h.a.toFixed(5) + ' Å, c = ' + h.c.toFixed(5) + ' Å, sites x_H = P⁻¹ x_R (obverse)';
   }
   function readStructures(items) {

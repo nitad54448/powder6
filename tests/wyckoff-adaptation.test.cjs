@@ -138,3 +138,8 @@ test('a stopped run ranks fully searched candidates, and fully searched Z picks,
   const sols=[{z:2,screenedOnly:true,refinement:{R:.05}},{z:4,searchCC:.7},{z:6,refinement:{R:.20}},{z:8,screenedOnly:true,searchCC:.99}];
   assert.deepEqual(sols.slice().sort(w.wySolutionOrder).map(s=>s.z),[6,4,2,8],'a screening score never beats a searched one');
 });
+test('a full-search wave cut short by Stop is not reported as fully searched',()=>{
+  const src=read('js/swarm_wyckoff.js');
+  // its partial scores would otherwise rank ahead of every screened-only candidate (swResultOrder)
+  assert.match(src,/if \(wave\.stage === 'search'\) pushResults\(wave\.ids, stopped\);/);
+});

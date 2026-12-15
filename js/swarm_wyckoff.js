@@ -976,9 +976,10 @@ function swCheckSpread(fitArr, n, canVary, refl) {
 
 /**
  * The order of the search's results: every fully searched assignment before
- * any that only had the screening (screenedOnly, a stopped run), each group by
- * fitness, best first. So a stopped run's pick is the best fully searched
- * candidate whenever there is one.
+ * any that a stopped run left not fully searched (screenedOnly: only screened,
+ * or in the full-search wave the stop cut short), each group by fitness,
+ * best first. So a stopped run's pick is the best fully searched candidate
+ * whenever there is one.
  */
 function swResultOrder(a, b) {
     return (!!a.screenedOnly - !!b.screenedOnly) || (b.cc - a.cc);
@@ -2442,7 +2443,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
         }
 
         doneCost += generations * restarts;
-        if (wave.stage === 'search') pushResults(wave.ids);
+        // A search wave cut short by Stop had only part of its search: it ranks with the
+        // screened-only assignments (as not fully searched), not ahead of them as if complete.
+        if (wave.stage === 'search') pushResults(wave.ids, stopped);
 
         // The screening is over: the best go on, in the order of their scores.
         if (!stopped && wave.stage === 'screen' && wi === nScreenWaves - 1) {
@@ -2533,7 +2536,8 @@ let needCurrentEval = true, firstEval = (wi === 0);
         return { cc: r.cc, score: r.score, penalty: r.penalty, assignment: A.sites.map(s => `${s.element} ${s.w.multiplicity}${s.w.letter}`).join(', '),
                  harkerResidual: A.harkerResidual, sites, nFreeParams,
                  // True when the run was stopped before this assignment had its
-                 // full search: the score is the screening's, at full resolution.
+                 // full search: the score is the screening's, or that of the part
+                 // of the full search it had, at full resolution.
                  screenedOnly: !!r.screenedOnly,
                  // What this candidate's score actually rests on. Carried per
                  // candidate because nFreeParams is per candidate; nEff is a

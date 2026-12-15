@@ -852,7 +852,7 @@ RV.solve = (function () {
   // A solution of a stopped search whose assignment only had the screening: its score is the screening's, not a search
   // result. Marked by the worker on the solution, else on the shortlist of the best Z (r.wyckoffResult.candidates);
   // a result of an older run carries neither and is shown as before.
-  var SCREENED_TIP = 'The search was stopped before this assignment was fully searched; its score is the screening score.';
+  var SCREENED_TIP = 'The search was stopped before this assignment was fully searched; its score is that of its screening or of the part of the search it had.';
   function screenedOnly(s, r) {
     if (!s) return false;
     if (s.screenedOnly != null) return !!s.screenedOnly;
@@ -861,7 +861,7 @@ RV.solve = (function () {
     var c = list.filter(function (x) { return x && x.assignment === s.assignment; })[0];
     return !!(c && c.screenedOnly);
   }
-  function screenedTag(s, r) { return screenedOnly(s, r) ? ' <span class="sub sv-warn" title="' + esc(SCREENED_TIP) + '">screened only</span>' : ''; }
+  function screenedTag(s, r) { return screenedOnly(s, r) ? ' <span class="sub sv-warn" title="' + esc(SCREENED_TIP) + '">not fully searched</span>' : ''; }
   function wyLogSummary(run) {
     var keep = /^Z = \S+: |solutions found|^\s+\d+\. Z = |Values of Z that produced nothing|^Warning|WARNING|dropped|refused|UNRANKED|failed/;
     var lines = run.log.filter(function (l) { return keep.test(l); });
@@ -897,7 +897,7 @@ RV.solve = (function () {
     if(record)SV.wy.historyId=record.id;
     solutionSelection.wy = null; if (RV.layout && RV.layout.latestStructure) RV.layout.latestStructure('wy');
     var s0 = sols[0], R = s0.refinement && Number.isFinite(s0.refinement.R) ? s0.refinement.R : NaN;
-    ui.toast('Wyckoff search of ' + run.I.phaseName + (r.stopped ? ' (stopped)' : '') + ': ' + (prettyAssign(s0.assignment) || '?') + (Number.isFinite(s0.z) ? ', Z = ' + s0.z : '') + (Number.isFinite(R) ? ', wR(F²) = ' + pct(R) : '') + (s0.screenedOnly ? ' (screened only: stopped before its full search)' : '') +
+    ui.toast('Wyckoff search of ' + run.I.phaseName + (r.stopped ? ' (stopped)' : '') + ': ' + (prettyAssign(s0.assignment) || '?') + (Number.isFinite(s0.z) ? ', Z = ' + s0.z : '') + (Number.isFinite(R) ? ', wR(F²) = ' + pct(R) : '') + (s0.screenedOnly ? ' (not fully searched: the run was stopped)' : '') +
              (sols.length > 1 ? '; ' + sols.length + ' solutions, one per Z' : '') + ', ' + dt + ' s.', s0.screenedOnly ? 'warn' : 'ok');
     SV.shown = 'wy';
     renderWyOut(); renderStOut();
@@ -915,7 +915,7 @@ RV.solve = (function () {
       I = SV.wy.I;
       var sol = SV.wy.sols[SV.wy.pick] || SV.wy.sols[0];
       sites = (sol.sites || []).map(function (s, i) { return { rank: i + 1, element: capEl(s.element), x: s.x, y: s.y, z: s.z, wyckoff: s.wyckoff || '', multiplicity: s.multiplicity }; });
-      label = 'Wyckoff search' + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (sol.refinement && Number.isFinite(sol.refinement.R) ? ' (wR(F²) = ' + pct(sol.refinement.R) + ')' : '') + (screenedOnly(sol, SV.wy.results) ? ', screened only' : '');
+      label = 'Wyckoff search' + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (sol.refinement && Number.isFinite(sol.refinement.R) ? ' (wR(F²) = ' + pct(sol.refinement.R) + ')' : '') + (screenedOnly(sol, SV.wy.results) ? ', not fully searched' : '');
     } else return null;
     if (!sites.length) return null;
     var got = symopsFor(I.sg);
@@ -1429,12 +1429,12 @@ RV.solve = (function () {
     if (!R) { none(SV.ints ? '<p class="hint">Run the Wyckoff search.</p>' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'); return; }
     if (R.error) { none('<p class="sv-warn">' + esc(R.error) + '</p>'); return; }
     var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {}, screened = screenedOnly(sol, R.results);
-    if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R) + (screened ? ', screened only' : '');
+    if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R) + (screened ? ', not fully searched' : '');
     var h = (R.salvaged ? '<p class="sv-warn">' + esc(R.salvaged) + ' Kept the best structure received before the search ended' + (sol.unrefined ? '; this one has search coordinates only (no quench, no refinement)' : '') + '. The choice is provisional.</p>' :
              R.stopped ? '<p class="sv-warn">Stopped early: the quench was skipped, the choice is provisional.</p>' : '') +
       '<dl class="sv-dl"><dt>Formula unit</dt><dd>' + esc(R.formula) + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (Number.isFinite(sol.rho) ? ', ρ = ' + f(sol.rho, 3) + ' g/cm³' : '') + '</dd>' +
         '<dt>Assignment</dt><dd>' + esc(prettyAssign(sol.assignment) || '?') + screenedTag(sol, R.results) + '</dd>' +
-        (screened ? '<dt>Caution</dt><dd class="sv-warn">Screened only: ' + esc(SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1)) + ', not that of a full search.</dd>' : '') +
+        (screened ? '<dt>Caution</dt><dd class="sv-warn">Not fully searched: ' + esc(SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1)) + ', not that of a full search.</dd>' : '') +
         '<dt>wR(F²)</dt><dd>' + (Number.isFinite(ref.R) ? pct(ref.R) : 'not refined') + (Number.isFinite(sol.searchCC) ? ', search wR2 ' + pct(1 - sol.searchCC, 1) : '') + '</dd>' +
         (ref.skipped ? '<dt>Refinement</dt><dd class="sv-warn">Skipped: ' + esc(ref.skipped) + '.</dd>' : '') +
         (sol.ranked === false ? '<dt>Caution</dt><dd class="sv-warn">Unranked: ' + f(sol.obsPerParam, 2) + ' effective observations per free parameter. One candidate among several, not a solution.</dd>' : '') +
@@ -1589,7 +1589,7 @@ RV.solve = (function () {
     }
     if ((!kind || kind==='wy') && SV.wy && SV.wy.sols) {
       var sol = SV.wy.sols[SV.wy.pick] || SV.wy.sols[0];
-      L.push('', '### Wyckoff search: ' + SV.wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (SV.wy.stopped ? ' (stopped early)' : '') + (screenedOnly(sol, SV.wy.results) ? ' (screened only: ' + SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1) + ')' : ''));
+      L.push('', '### Wyckoff search: ' + SV.wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (SV.wy.stopped ? ' (stopped early)' : '') + (screenedOnly(sol, SV.wy.results) ? ' (not fully searched: ' + SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1) + ')' : ''));
       if (wy) sites('site\telement\tWyckoff\tx\ty\tz\tmult', labelled(wy.sites));
     }
     // the structure plot as it is on screen, on the background of the plots (its canvas is transparent)
@@ -1619,7 +1619,11 @@ RV.solve = (function () {
     // A Wyckoff result carries its own copy of the extraction it was made from, which IS the extraction object: it was
     // written twice in every project. It is written once and reconnected by intsRef in restoreArchive.
     if(wy && wy.I && wy.I===SV.ints)wy=Object.assign({},wy,{I:undefined,intsRef:true});
-    return JSON.parse(JSON.stringify({cf:SV.cf,wy:wy,ints:SV.ints,sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:SV.dsId,phaseKey:SV.phaseKey},function(k,v){if(!includeDensity && k==='map' && (Array.isArray(v)||ArrayBuffer.isView(v)))return undefined;return ArrayBuffer.isView(v)?Array.from(v):v;}));
+    var out=JSON.parse(JSON.stringify({cf:SV.cf,wy:wy,ints:SV.ints,sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:SV.dsId,phaseKey:SV.phaseKey},function(k,v){if(!includeDensity && k==='map' && (Array.isArray(v)||ArrayBuffer.isView(v)))return undefined;return ArrayBuffer.isView(v)?Array.from(v):v;}));
+    // An extraction whose dataset values changed since (staleNote) is saved stale: restoreArchive compares it with the
+    // values as they are when the project is opened, which are those changed ones, and would take it as current again.
+    if(out.ints && staleNote())out.ints.stale=true;
+    return out;
   }
   /* A fingerprint of the archived solution state, for the saved-state comparison in RV.project: the same values
      archive() carries, mixed into a 32-bit hash instead of being copied and stringified. Cloning the archive there

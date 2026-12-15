@@ -119,13 +119,13 @@
     let wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},screenedOnly:true,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
     check(wr.sols[0].z===4 && !wr.sols[0].screenedOnly && wr.sols[1].screenedOnly && wr.pick===0,'A screened-only solution was ranked before the fully searched one: '+JSON.stringify(wr.sols.map(s=>[s.z,!!s.screenedOnly])));
     const tag=[...q('#sv-wy-sol').querySelectorAll('tbody tr')][1].querySelector('.sub');
-    check(tag && tag.textContent==='screened only' && /stopped before this assignment was fully searched/.test(tag.title) && !q('#sv-wy-sol dl').textContent.includes('Screened only'),'The screened-only row is not marked: '+q('#sv-wy-sol').textContent.slice(0,200));
+    check(tag && tag.textContent==='not fully searched' && /stopped before this assignment was fully searched/.test(tag.title) && !q('#sv-wy-sol dl').textContent.includes('Not fully searched'),'The screened-only row is not marked: '+q('#sv-wy-sol').textContent.slice(0,200));
     const radio=q('[data-wypick="1"]');radio.checked=true;radio.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
-    check(/Screened only: the search was stopped/.test(q('#sv-wy-sol dl').textContent) && /screened only/.test(q('#sv-wy-sum').textContent),'Picking the screened-only solution does not warn: '+q('#sv-wy-sol dl').textContent);
+    check(/Not fully searched: the search was stopped/.test(q('#sv-wy-sol dl').textContent) && /not fully searched/.test(q('#sv-wy-sum').textContent),'Picking the screened-only solution does not warn: '+q('#sv-wy-sol dl').textContent);
     wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,wyckoffResult:{assignment:'SI 2i',candidates:[{assignment:'SI 2i',screenedOnly:true}]}});
-    check(wr.sols.length===1 && wr.sols[0].screenedOnly && /screened only/.test(q('#sv-wy-sol').textContent),'A screened-only winner marked only on its shortlist is not shown as such');
+    check(wr.sols.length===1 && wr.sols[0].screenedOnly && /not fully searched/.test(q('#sv-wy-sol').textContent),'A screened-only winner marked only on its shortlist is not shown as such');
     wr=await runFake({sites:wySite,refinement:{R:.05},z:2,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
-    check(wr.sols[0].z===2 && !/screened only/i.test(q('#sv-wy-sol').textContent),'A result without the field is not shown as before');
+    check(wr.sols[0].z===2 && !/not fully searched/i.test(q('#sv-wy-sol').textContent),'A result without the field is not shown as before');
     record('Assignments of a stopped Wyckoff search that were only screened are marked and listed after the fully searched ones');
 
     // 5. WPPF intensities stay usable after unrelated edits and a rename, and are prepared again after a real change
