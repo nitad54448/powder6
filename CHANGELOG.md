@@ -2,6 +2,10 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.49.8 - 15 December 2026
+
+1. **Housekeeping.** Remove `.gitignore`, whose only entry named a project file that no longer exists, and `.vscode/settings.json`, a personal editor setting (the Live Server port). The program is unchanged.
+
 ## 2.49.7 - 15 December 2026
 
 1. **Documentation.** The version line above the documentation's list of earlier changes still said 2.49.1. It now gives the current version.
