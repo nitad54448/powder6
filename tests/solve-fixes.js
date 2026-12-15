@@ -127,14 +127,20 @@
     wr=await runFake({sites:wySite,refinement:{R:.05},z:2,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
     check(wr.sols[0].z===2 && !/not fully searched/i.test(q('#sv-wy-sol').textContent),'A result without the field is not shown as before');
     record('Assignments of a stopped Wyckoff search that were only screened are marked and listed after the fully searched ones');
-    // a multi-Z run stopped after the search for Z = 2 had run to its end: that solution is not called cut short
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},stopped:false,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},stopped:true,sites:wySite.concat(wySite)}]});
-    const panel=()=>q('#sv-wy-sol').textContent;
-    check(wr.sols[0].z===2 && /search for this Z ran to its end/.test(panel()) && !/did not run to its end/.test(panel()),'A complete Z of a stopped run is called cut short: '+panel().slice(0,300));
+    // a run over Z = 2, 4, 6 stopped during the search for Z = 4 (Z = 6 never started): Z = 2 ran to its end, and the
+    // panel and the report say which values of Z the stop cut short or left out
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,zStopped:{skipped:[6],cut:[4]},solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},stopped:false,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},stopped:true,sites:wySite.concat(wySite)}]});
+    const panel=()=>q('#sv-wy-sol').textContent,reportText=()=>RV.solve.report('wy').lines.join('\n');
+    check(wr.sols[0].z===2 && /search for this Z ran to its end; not searched: Z = 6; cut short: Z = 4\./.test(panel()) && !/did not run to its end/.test(panel()),'A complete Z of a stopped run is called cut short: '+panel().slice(0,300));
+    check(/Z = 2, .*\(stopped: the search for this Z ran to its end; not searched: Z = 6; cut short: Z = 4\)/.test(reportText()),'The report does not follow the chosen solution: '+reportText().slice(0,600));
     const pick4=q('[data-wypick="1"]');pick4.checked=true;pick4.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
-    check(/did not run to its end/.test(panel()),'The Z whose search was cut short is not called so: '+panel().slice(0,300));
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite}]});
-    check(/did not run to its end/.test(panel()),'A stopped result without the per-solution flag is not called cut short: '+panel().slice(0,300));
+    check(/did not run to its end/.test(panel()) && /Z = 4, .*\(stopped early: the search for this Z did not run to its end/.test(reportText()),'The Z whose search was cut short is not called so: '+panel().slice(0,300));
+    // a run that was not stopped says nothing, whatever a solution of an older run carries
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:false,zStopped:{skipped:[],cut:[]},solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},stopped:false,sites:wySite}]});
+    check(!/Stopped/.test(panel()) && !/stopped/.test(reportText()),'A complete run is called stopped: '+panel().slice(0,300));
+    // the single-solution form of a result (no solutions list) has only the run's flag
+    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true});
+    check(/did not run to its end/.test(panel()),'A stopped result in the single-solution form is not called cut short: '+panel().slice(0,300));
     record('A stopped Wyckoff run says which Z had its search cut short');
 
     // 5. WPPF intensities stay usable after unrelated edits and a rename, and are prepared again after a real change

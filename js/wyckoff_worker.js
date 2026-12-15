@@ -410,6 +410,19 @@ function wyCoordinationFromWindows(windows) {
 }
 
 /**
+ * What Stop did to a run over the values of Z in zPlan: those it left
+ * unsearched (stopIndex: where the loop broke for a stop, -1 if it did not)
+ * and those whose search it cut short (cut, solution or not). The run is
+ * stopped when either list has a value. A Z rejected without a stop is neither,
+ * and a Stop that came after the last search (during its refinement) stopped
+ * nothing.
+ */
+function wyZStopped(zPlan, stopIndex, cut) {
+    const skipped = stopIndex >= 0 ? zPlan.slice(stopIndex).map(c => c.Z) : [];
+    return { stopped: skipped.length > 0 || cut.length > 0, skipped, cut: cut.slice() };
+}
+
+/**
  * The order of the per-Z solutions, best first. A refined wR ranks above the
  * search fitness, which is not on the same scale; and a pick that only had the
  * screening or part of the full search (screenedOnly: the run was stopped) ranks
@@ -1481,11 +1494,13 @@ if (constraintBreak) {
     // ----------------------------------------------------------------------
     const solutions = [];
     const zFailures = [];
+    const zCut = [];          // values of Z whose search Stop cut short
+    let zStopIndex = -1;      // where Stop ended the loop over Z, if it did
     let hardError = null;
 
     try {
       for (let idx = 0; idx < zPlan.length; idx++) {
-        if (wyckoffStopRequested) break;
+        if (wyckoffStopRequested) { zStopIndex = idx; break; }
         Z = zPlan[idx].Z;
         const zLabel = zPlan.length > 1 ? `Z = ${Z} (${idx + 1} of ${zPlan.length})` : `Z = ${Z}`;
         if (zPlan.length > 1) {
@@ -1585,6 +1600,7 @@ if (constraintBreak) {
         }
 
         if (!out) { zFailures.push({ Z, why: 'the search returned nothing' }); continue; }
+        if (out.stopped) zCut.push(Z);
 
         const sol = wyBuildSolution(out, Z);
         if (!sol || !sol.sites || !sol.sites.length) {
@@ -1692,7 +1708,7 @@ if (constraintBreak) {
     // whole point of scanning Z: when two values of Z both fit, that is
     // something the user has to be shown, not something the program should
     // resolve on their behalf.
-    const best = solutions[0];
+    const best = solutions[0], zStop = wyZStopped(zPlan, zStopIndex, zCut);
     return {
         ...best,
         // STAMPED IN THE WORKER, at the source, where job.distanceConstraints
@@ -1737,7 +1753,10 @@ if (constraintBreak) {
         densityMax: rho.hi,
         // The seed the whole job ran from (one stream, every Z search included), so a run can be repeated exactly.
         seed: swSeed(),
-        stopped: !!(best.stopped || (wyckoffStopRequested && solutions.length < zPlan.length))
+        // The run is stopped when Stop cut a search short or left a Z unsearched, whichever Z ranks first;
+        // zStopped says which, so the page can tell a complete Z of a stopped run from a cut one.
+        stopped: zStop.stopped,
+        zStopped: { skipped: zStop.skipped, cut: zStop.cut }
     };
 }
 // ===========================================================================
@@ -1861,7 +1880,8 @@ globalThis.onmessage = async (e) => {
                 densityMax: res.densityMax ?? null,
                 // The seed the search actually ran from, so the page can report it and the run can be repeated.
                 seed: res.seed ?? null,
-                stopped: !!res.stopped
+                stopped: !!res.stopped,
+                zStopped: res.zStopped || null
             }
         });
     } catch (err) {

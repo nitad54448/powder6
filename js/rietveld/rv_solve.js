@@ -861,6 +861,19 @@ RV.solve = (function () {
     var c = list.filter(function (x) { return x && x.assignment === s.assignment; })[0];
     return !!(c && c.screenedOnly);
   }
+  /* What Stop did to the chosen solution sol of the Wyckoff result R, for the panel and the report; '' when the run was
+     not stopped. Its own search cut short (sol.stopped), or complete in a run that stopped elsewhere: then the values
+     of Z left unsearched or cut short (results.zStopped, from 2.50.4). The single-solution form of a result has no
+     per-solution flag and takes the run's. */
+  function stopNote(sol, R) {
+    var own = sol && sol.stopped != null ? !!sol.stopped : !!R.stopped;
+    if (own) return 'Stopped early: the search for this Z did not run to its end (a wave or its quench was skipped or cut short), the choice is provisional.';
+    if (!R.stopped) return '';
+    var zs = R.results && R.results.zStopped, parts = [];
+    if (zs && zs.skipped && zs.skipped.length) parts.push('not searched: Z = ' + zs.skipped.join(', '));
+    if (zs && zs.cut && zs.cut.length) parts.push('cut short: Z = ' + zs.cut.join(', '));
+    return 'Stopped: the search for this Z ran to its end; ' + (parts.length ? parts.join('; ') : 'the run was stopped after it') + '.';
+  }
   function screenedTag(s, r) { return screenedOnly(s, r) ? ' <span class="sub sv-warn" title="' + esc(SCREENED_TIP) + '">not fully searched</span>' : ''; }
   function wyLogSummary(run) {
     var keep = /^Z = \S+: |solutions found|^\s+\d+\. Z = |Values of Z that produced nothing|^Warning|WARNING|dropped|refused|UNRANKED|failed/;
@@ -1428,14 +1441,10 @@ RV.solve = (function () {
     function none(msg) { el.innerHTML = msg; if (sitesEl) sitesEl.innerHTML = '<p class="hint">No Wyckoff solution yet.</p>'; if (sum) sum.textContent = ''; }
     if (!R) { none(SV.ints ? '<p class="hint">Run the Wyckoff search.</p>' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'); return; }
     if (R.error) { none('<p class="sv-warn">' + esc(R.error) + '</p>'); return; }
-    var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {}, screened = screenedOnly(sol, R.results);
-    // whether this solution's own search was cut short (a multi-Z run can stop after it had run to its end); a
-    // result without the per-solution flag has only the run's
-    var solStopped = sol.stopped != null ? !!sol.stopped : !!R.stopped;
+    var sol = R.sols[R.pick] || R.sols[0], ref = sol.refinement || {}, screened = screenedOnly(sol, R.results), stopped = stopNote(sol, R);
     if (sum) sum.textContent = (prettyAssign(sol.assignment) || '?') + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', wR(F²) ' + pct(ref.R) + (screened ? ', not fully searched' : '');
     var h = (R.salvaged ? '<p class="sv-warn">' + esc(R.salvaged) + ' Kept the best structure received before the search ended' + (sol.unrefined ? '; this one has search coordinates only (no quench, no refinement)' : '') + '. The choice is provisional.</p>' :
-             solStopped ? '<p class="sv-warn">Stopped early: the search for this Z did not run to its end (a wave or its quench was skipped or cut short), the choice is provisional.</p>' :
-             R.stopped ? '<p class="sv-warn">Stopped before every Z was searched: the search for this Z ran to its end, other values of Z were not all searched.</p>' : '') +
+             stopped ? '<p class="sv-warn">' + esc(stopped) + '</p>' : '') +
       '<dl class="sv-dl"><dt>Formula unit</dt><dd>' + esc(R.formula) + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + (Number.isFinite(sol.rho) ? ', ρ = ' + f(sol.rho, 3) + ' g/cm³' : '') + '</dd>' +
         '<dt>Assignment</dt><dd>' + esc(prettyAssign(sol.assignment) || '?') + screenedTag(sol, R.results) + '</dd>' +
         (screened ? '<dt>Caution</dt><dd class="sv-warn">Not fully searched: ' + esc(SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1)) + ', not that of a full search.</dd>' : '') +
@@ -1592,8 +1601,8 @@ RV.solve = (function () {
       if (cf) sites('site\telement\tWyckoff\tx\ty\tz\tmult', labelled(cf.sites));
     }
     if ((!kind || kind==='wy') && SV.wy && SV.wy.sols) {
-      var sol = SV.wy.sols[SV.wy.pick] || SV.wy.sols[0];
-      L.push('', '### Wyckoff search: ' + SV.wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (SV.wy.stopped ? ' (stopped early)' : '') + (screenedOnly(sol, SV.wy.results) ? ' (not fully searched: ' + SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1) + ')' : ''));
+      var sol = SV.wy.sols[SV.wy.pick] || SV.wy.sols[0], stop = stopNote(sol, SV.wy);
+      L.push('', '### Wyckoff search: ' + SV.wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (stop ? ' (' + stop.charAt(0).toLowerCase() + stop.slice(1, -1) + ')' : '') + (screenedOnly(sol, SV.wy.results) ? ' (not fully searched: ' + SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1) + ')' : ''));
       if (wy) sites('site\telement\tWyckoff\tx\ty\tz\tmult', labelled(wy.sites));
     }
     // the structure plot as it is on screen, on the background of the plots (its canvas is transparent)

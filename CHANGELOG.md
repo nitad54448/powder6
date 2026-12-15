@@ -2,6 +2,13 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 2.50.4 - 15 December 2026
+
+1. **Stopped Wyckoff search over several values of Z, the run.** A run was reported as stopped only if its best solution had been cut short, or if Stop had come and fewer solutions than values of Z came back. So a run whose last Z was cut short while a complete Z ranked first was reported as not stopped, in the panel, the toast and History. A run in which a Z was rejected (no legal structure) and Stop came during the refinement of the last Z was reported as stopped. The run is now stopped exactly when Stop cut a search short or left a value of Z unsearched, and the result names those values.
+2. **The chosen solution.** The result panel and Save results now say the same thing about the chosen solution. Either its own search did not run to its end, or it did and the stop cut short or left out the values of Z they name ("not searched: Z = 6; cut short: Z = 4"). 2.50.3's panel said "other values of Z were not all searched" also when every value had been tried. The report wrote "(stopped early)" from the run's flag alone.
+3. **Correction to 2.50.3.** Its notes described the run's flag as the fallback for results saved before that version. In fact results have carried a per-solution flag for long; only the single-solution form of a result (no list of solutions) uses the run's flag. A result saved with 2.50.2 in which Stop came just after the last wave keeps its flag and is still described as cut short.
+4. **Validation.** A Node test of the stop summary over the values of Z and of its use in the worker. The solve-fixes page checks the panel and the report for a complete and a cut-short Z of one stopped run, for a complete run and for the single-solution form.
+
 ## 2.50.3 - 15 December 2026
 
 1. **Wyckoff search, Stop at the very end.** In 2.50.2, Stop was also checked after the last wave, so a Stop pressed just as the final quench ended reported a complete run as stopped early. It is now checked at the end of a wave only when another wave follows.

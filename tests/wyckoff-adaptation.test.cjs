@@ -117,6 +117,22 @@ test('a wave of fixed points only (NaCl, CaF2) is scored, not refused as a kerne
   assert.throws(()=>context.swCheckSpread(same,64,true,refl),/Every chain scored exactly/);
   assert.throws(()=>context.swCheckSpread(new Float32Array(64).fill(-Infinity),64,false,refl),/no finite fitness/);
 });
+test('a run over several Z is stopped when Stop cut a search short or left a Z out, whichever Z ranks first',()=>{
+  const w=vm.createContext({console});
+  vm.runInContext(read('js/wyckoff_limits.js'),w);vm.runInContext(read('js/swarm_wyckoff.js'),w);vm.runInContext(read('js/wyckoff_worker.js'),w);
+  const plan=[2,4,6].map(Z=>({Z})),run=(i,cut)=>JSON.parse(JSON.stringify(w.wyZStopped(plan,i,cut)));
+  // Z = 2 complete, Z = 4 cut short in its generations, the loop ends: stopped, though the complete Z = 2 ranks first
+  assert.deepEqual(run(2,[4]),{stopped:true,skipped:[6],cut:[4]});
+  // Z = 4 rejected (no legal structure) without a stop, Stop during the refinement of the last Z: nothing was stopped
+  assert.deepEqual(run(-1,[]),{stopped:false,skipped:[],cut:[]});
+  // Stop between Z = 2 and Z = 4: both left out
+  assert.deepEqual(run(1,[]),{stopped:true,skipped:[4,6],cut:[]});
+  // the last Z cut short, nothing left out
+  assert.deepEqual(run(-1,[6]),{stopped:true,skipped:[],cut:[6]});
+  // and the worker's run flag is this summary, fed by the loop over Z
+  const src=read('js/wyckoff_worker.js');
+  for(const s of ['if (wyckoffStopRequested) { zStopIndex = idx; break; }','if (out.stopped) zCut.push(Z);','zStop = wyZStopped(zPlan, zStopIndex, zCut)','stopped: zStop.stopped,'])assert.ok(src.includes(s),'missing in the worker: '+s);
+});
 // The wyckoff-search page stops the real (WebGPU) search in its generations and in its quench; CI has no GPU, so
 // this checks the order of the code that decides it: the flag is taken after the generations, before the quench.
 test('a full-search wave is marked not fully searched by a stop in its generations, not by one in its quench',()=>{
