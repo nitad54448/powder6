@@ -2,9 +2,29 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 3.0.0 - 23 December 2026
+
+Corrections to charge-flipping and Wyckoff runs, History and project files. The project format becomes 5 and no older format is read, which makes this a MAJOR release.
+
+1. **Project format 5.** A project saved by version 2.51.1 or earlier no longer opens. It is refused with a message that names 2.51.1, the last version that reads it, and the file is not changed. The code that read and converted older projects is removed, and with it two inputs that only those projects could bring: the constraint kind `equal`, and f′ and f″ typed for a dataset. A project is recognised by the extension `.project` or `.archive`, or by the `project.json` in its zip.
+2. **Projects made by somebody else.** Some values of a project file were written into the page as HTML: in History, the structure results, the fit summary, the help of a dataset and the dialog of a Fourier peak. A file made for it could run a script in the page as soon as it was opened. All values are now written as text, the runs and solutions of a file are checked before the project in memory is replaced, and the page has a Content-Security-Policy that lets only its own script files run. Version 2.51.1 does not have this protection: open only projects that you trust with it.
+3. **What a project keeps.** A charge-flipping or Wyckoff solution is saved whole, with the intensities it was made from and the choices made on it. Before, a Wyckoff solution was saved as the number of its History run. After Ctrl+Z that number could belong to another run, and the solution was then missing or the project opened with an error; the chosen Z was lost as well. Each WPPF extraction is stored once, its precision matrix in binary, also for the runs in History. The limits on the size of a project are now checked when it is saved: before, a project with many runs could be saved and then not be opened.
+4. **Ctrl+Z and runs.** Undoing an edit deleted the charge-flipping and Wyckoff runs made since, even kept ones, and nothing could bring them back. They now stay, and so do kept fits. A run number is never given twice.
+5. **History budget.** The budget in MB removed the oldest unkept run of any kind, so repeated charge-flipping runs pushed fits out of History. Fits, charge-flipping runs and Wyckoff runs now each have this budget, as they already had their own quota in number. An extraction shared by several runs counts once.
+6. **The run that is shown.** The result panel, the 3D structure, the report, Save CIF and the PDF now take everything from the run on screen. Before:
+   - Save CIF wrote the formula typed for the next run.
+   - The PDF named the intensities chosen last, and could combine the dataset of one run with the solution or the density map of another.
+   - The R curve changed to that of the latest run when a block was opened or the theme switched.
+   - A run that failed or was stopped before it had a result left the structure of the run before it on screen and in the PDF.
+   - After another project was opened, the run list could name a run chosen in the project before it.
+7. **How a charge-flipping run ended.** A run stopped while its sites were being found was shown as "Completed", with a false reason for the missing sites. It is now "Stopped". The result panel and the PDF say when a run was stopped, and give the error of a run that failed after its map. Random starts that fail are listed with the result. In manual mode, a start that failed after a good one ended the run without placing the best map; now the next starts go on.
+8. **History cards.** The card of a charge-flipping or Wyckoff run says that the residuals and the message on it are those of the WPPF fit the intensities come from. **Save History…** writes each extraction once, in a table `extractions` (version 2 of the `powder6-history` file).
+9. **Version lines.** The README had named version 2.49.4 since that release. A test now compares the version lines of the README, the documentation and this file with the program's.
+10. **Validation.** The new Node suite `structure-runs` and the browser page of the same name take charge-flipping and Wyckoff runs through Stop, failures, undo, the choice of a run, saving and reopening. The new page `hostile-project` opens a project whose texts and numbers are all markup, and visits every view, run, help and dialog. The history-stop page makes its charge-flipping runs with a stand-in worker instead of writing their record by hand.
+
 ## 2.51.1 - 16 December 2026
 
-1. **History, charge-flipping status.** A charge-flipping run that produced its map but then failed (building the structure, or a crash after the best start) was shown as "Completed", because the status looked for the field `error` while charge flipping records its error as `err`. It now has the status "Ended with error"; the Note row of the run gives the reason. A run that produced no map is never recorded in History, so "Failed" does not apply to charge flipping.
+1. **History, charge-flipping status.** A charge-flipping run that produced its map but then failed (building the structure, or a crash after the best start) was shown as "Completed", because the status looked for the field `error` while charge flipping records its error as `err`. It now has the status "Ended with error", unless it had been stopped before it failed: such a run keeps the status "Stopped". The Note row of the run gives the reason. A run that produced no map is never recorded in History, so "Failed" does not apply to charge flipping.
 2. **Validation.** The history-stop page checks the status of a clean and of a failed charge-flipping run.
 
 ## 2.51.0 - 16 December 2026

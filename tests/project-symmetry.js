@@ -30,9 +30,9 @@
     while(!w.document.querySelector('[data-symmetry-report]')?.textContent.includes('higher than P1')){if(Date.now()>coldDeadline)throw Error('First ADDSYM click did not load the engine and find Pnma');await wait(20);}
     w.document.querySelector('#dlg .btns button').click();St.removePhase(coldPhase.key);
     record('Blue ADDSYM button loads the local engine on its first click and finds Pnma');
-    // The dialog uses a worker; load the independent main-thread API for the
-    // direct scientific checks below.
-    await K.loadWasm();
+    // The dialog uses a worker; the direct scientific checks below run the
+    // engine in this page, which has no script policy to refuse it.
+    const moyo=await import('../lib/moyo/moyo_wasm.js');await moyo.default();K.useWasm(moyo);
     for(const [number,cell,sites] of cases){
       // Diamond uses origin choice 1 here, so finding origin choice 2 must
       // return a working shift as well as the right group number.
@@ -114,10 +114,10 @@
     const datasetHelp=w.document.querySelector('#dataset-info-help');datasetHelp.dispatchEvent(new w.Event('pointerover',{bubbles:true}));await wait(50);
     check(w.document.querySelector('#help-pop').textContent.includes('0.71073'),'Dataset inspector tooltip shows old wavelength');
     record('Opening a project replaces instrument, fit/search options, defaults and extraction caches');
-    const legacy=JSON.parse(St.projectJSON([]));delete legacy.solutionState;delete legacy.fitmode;
-    await RV.cmd.readFiles([{name:'legacy.json',arrayBuffer:async()=>new w.TextEncoder().encode(JSON.stringify(legacy)).buffer}]);
-    check(RV.solve.state.opts.formula==='' && St.load('fitmode')==='single','Legacy project inherited the previous search/fit options');
-    record('Older projects use clean defaults for missing fields');
+    const bare=JSON.parse(St.projectJSON([]));delete bare.fitmode;   // the document alone holds no structure solution options
+    await RV.cmd.readFiles([{name:'bare.json',arrayBuffer:async()=>new w.TextEncoder().encode(JSON.stringify(bare)).buffer}]);
+    check(RV.solve.state.opts.formula==='' && St.load('fitmode')==='single','Options that the project does not hold were taken from the session before it');
+    record('Options that a project does not hold take their defaults');
     check(!errors.length,errors.join('\n'));
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:e.stack});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

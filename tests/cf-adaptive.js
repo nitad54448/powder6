@@ -91,7 +91,9 @@
     // A parameter edit invalidates launch immediately, including calls that bypass the disabled button.
     const oldIntensities=RV.solve.state.ints,countBeforeEdit=jobs.length;St.setParam('zero',ds.p.zero+.01,[ds]);
     check(q('#sv-cf-run').disabled && RV.solve.state.ints!==oldIntensities,'CF still offers stale intensities after a parameter edit');
-    oldIntensities.stale=true;RV.solve.state.ints=oldIntensities;q('#sv-cf-run').disabled=false;q('#sv-cf-run').click();
+    RV.solve.state.ints=oldIntensities;RV.solve.state.extractions[ds.id]={I:oldIntensities,stats:ds.stats,values:null};
+    check(/values changed/.test(RV.solve.staleNote()),'Intensities of changed values are not reported as outdated: '+RV.solve.staleNote());
+    q('#sv-cf-run').disabled=false;q('#sv-cf-run').click();
     check(!S.busy && !RV.solve.state.cfRun && jobs.length===countBeforeEdit,'CF launched with stale intensities when called directly');RV.solve.state.ints=null;
     record('Parameter edits disable CF and the launch handler independently refuses stale extraction');
     check(!errors.length,'Browser errors: '+errors.join('; '));record('adaptive workflow completes without browser errors');

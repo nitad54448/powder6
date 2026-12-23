@@ -1,7 +1,7 @@
 /* Independent command and result panels, inspired by Powder5's UI structure. */
 RV.layout=(function(){
   'use strict';
-  var St=RV.state,S=St.S,esc=RV.ui.esc,command='datasets',result='pattern',method='lebail',selected={},structure='sgt',structureRuns={};
+  var St=RV.state,S=St.S,esc=RV.ui.esc,command='datasets',result='pattern',method='lebail',selected={},structure='sgt';
   var commands=['datasets','phases','method','structure','settings'];
   function $(q){return document.querySelector(q);}
   function move(node,parent){if(node && parent)parent.appendChild(node);}
@@ -21,7 +21,7 @@ RV.layout=(function(){
     if(commands.includes(name)){command=name;St.store('commandTab',name);}
     else if(['pattern','solve','structure-results','log','history','about'].includes(name)){result=name;St.store('resultTab',name);}
     else {command='datasets';name=command;}
-    syncTabs();if(result==='solve')syncRunPicker();if(result==='structure-results'){syncStructure();if(RV.solve && RV.solve.state.opts)RV.solve.renderSelectedSolution(structure,structureRuns[structure]);}return name;
+    syncTabs();if(result==='solve')syncRunPicker();if(result==='structure-results'){syncStructure();if(RV.solve && RV.solve.state.opts)RV.solve.renderSelectedSolution(structure);}return name;
   }
   function showResult(m){if(!RVCore.METHODS.includes(m))return;method=m;St.store('resultMethod',m);RV.app.showTab('solve');if(RV.results)RV.results.render();}
   function records(m,kind){return RV.fitHistory.list(m,kind).slice().reverse();}
@@ -49,19 +49,21 @@ RV.layout=(function(){
     host.querySelectorAll('[data-res-part]').forEach(function(p){var d=p.closest('details');if(d)d.remove();});
     syncStructure();
   }
+  // The tabs of the structure results and the list of their runs. RV.solve decides which run is shown.
   function syncStructure(){
     if(!$('#structure-run-select'))return;
     document.querySelectorAll('[data-structure-result]').forEach(function(b){var on=b.dataset.structureResult===structure;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;b.id='structure-tab-'+b.dataset.structureResult;b.setAttribute('aria-controls','structure-result-'+b.dataset.structureResult);});
     ['sgt','cf','wy','fo'].forEach(function(k){var panel=$('#structure-result-'+k);panel.hidden=k!==structure;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','structure-tab-'+k);});
-    $('#structure-runbar').hidden=structure==='sgt'||structure==='fo';
-    var list=structure==='sgt'||structure==='fo'?[]:records('wppf',structure),picker=$('#structure-run-select');
-    if(structureRuns[structure] && !list.some(function(r){return r.id===structureRuns[structure];}))delete structureRuns[structure];
-    picker.innerHTML='<option value="latest">Latest solution</option>'+list.map(function(r){return '<option value="'+r.id+'">'+esc(runLabel(r))+'</option>';}).join('');
-    picker.value=structureRuns[structure] || 'latest';
+    var runs=structure==='cf' || structure==='wy',chosen=runs && RV.solve?RV.solve.selectedRun(structure):null,picker=$('#structure-run-select');
+    $('#structure-runbar').hidden=!runs;
+    picker.innerHTML='<option value="latest">Latest solution</option>'+(runs?records('wppf',structure):[]).map(function(r){return '<option value="'+r.id+'">'+esc(runLabel(r))+'</option>';}).join('');
+    picker.value=chosen?chosen.id:'latest';
   }
-  function structureResult(k,id){if(!['sgt','cf','wy','fo'].includes(k))return;if(arguments.length>1)structureRuns[k]=id==='latest'?null:id;structure=k;RV.app.showTab('structure-results');syncStructure();if(RV.solve)RV.solve.renderSelectedSolution(k,structureRuns[k]);}
-  function latestStructure(k){structureRuns[k]=null;syncStructure();}
-  function structureRecord(){var list=structure==='sgt'||structure==='fo'?[]:records('wppf',structure);return list.find(function(r){return r.id===structureRuns[structure];}) || list[0] || null;}
+  // shows a structure result; id, when given, chooses its run ('latest': the live solution)
+  function structureResult(k,id){if(!['sgt','cf','wy','fo'].includes(k))return;if(arguments.length>1)RV.solve.chooseRun(k,id);structure=k;RV.app.showTab('structure-results');}
+  function structureRecord(){return RV.solve?RV.solve.sourceRun(structure):null;}
+  // Before another project is read: its runs may have the numbers of the ones chosen here.
+  function forgetRuns(){selected={};}
   function init(){
     $('#result-tabs').addEventListener('click',function(e){var b=e.target.closest('[data-result-method]');if(b)showResult(b.dataset.resultMethod);});
     $('#result-run-select').addEventListener('change',function(){selectRun(this.value);});
@@ -76,11 +78,11 @@ RV.layout=(function(){
       var j=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
       tabs[j].focus();structureResult(tabs[j].dataset.structureResult);
     });
-    $('#structure-run-select').addEventListener('change',function(){structureRuns[structure]=this.value==='latest'?null:this.value;RV.solve.renderSelectedSolution(structure,structureRuns[structure]);});
+    $('#structure-run-select').addEventListener('change',function(){RV.solve.chooseRun(structure,this.value);RV.solve.renderSelectedSolution(structure);});
     RV.bus.on('fitHistory',function(){syncRunPicker();syncStructure();});
     ['selection','datasets','params','busy','calculation'].forEach(function(ev){RV.bus.on(ev,syncRunPicker);});
     swap(!!St.load('panelsSwapped'));
   }
   function restore(){method=St.load('resultMethod');if(!RVCore.METHODS.includes(method))method=S.calculation;RV.app.showTab(commands.includes(St.load('commandTab'))?St.load('commandTab'):'datasets');RV.app.showTab(['pattern','solve','structure-results','log','history','about'].includes(St.load('resultTab'))?St.load('resultTab'):'pattern');syncRunPicker();}
-  return {init:init,restore:restore,showTab:showTab,showResult:showResult,commandTab:function(){return command;},resultTab:function(){return result;},resultMethod:function(){return method;},record:record,selectRun:selectRun,syncRunPicker:syncRunPicker,syncResultLayouts:syncResultLayouts,swap:swap,splitStructure:splitStructure,structureResult:structureResult,latestStructure:latestStructure,structureRecord:structureRecord,structureKind:function(){return structure;}};
+  return {init:init,restore:restore,showTab:showTab,showResult:showResult,commandTab:function(){return command;},resultTab:function(){return result;},resultMethod:function(){return method;},record:record,selectRun:selectRun,syncRunPicker:syncRunPicker,syncResultLayouts:syncResultLayouts,swap:swap,splitStructure:splitStructure,structureResult:structureResult,syncStructure:syncStructure,forgetRuns:forgetRuns,structureRecord:structureRecord,structureKind:function(){return structure;}};
 })();

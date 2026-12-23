@@ -13,7 +13,6 @@
  *
  * One parameter may appear in one relationship only (GSAS-II: a parameter is dependent in at most one
  * constraint, and a held parameter in none). Coordinates fixed or dependent by site symmetry cannot be used.
- * Projects saved with the older {kind:'equal'} groups are read as equivalences with multipliers 1.
  */
 var AtomicConstraints = (function () {
   'use strict';
@@ -21,11 +20,10 @@ var AtomicConstraints = (function () {
   function clone(v){return JSON.parse(JSON.stringify(v || []));}
   function num(v,d){var x=Number(v);return Number.isFinite(x)?x:d;}
 
-  // the current form of one relationship (older projects: kind 'equal', no multipliers)
+  // one relationship in its full form: a multiplier for every atom (1 when none is given), the total as a number
   function normalize(c) {
     if(!c || typeof c!=='object')return c;
     var out={kind:c.kind,component:c.component,atoms:Array.isArray(c.atoms)?c.atoms.slice():[]};
-    if(out.kind==='equal')out.kind='equiv';
     if(out.kind==='equiv'||out.kind==='sum'){
       var m=Array.isArray(c.mult)?c.mult:[];out.mult=out.atoms.map(function(_,i){return num(m[i],1);});
       if(out.kind==='equiv')out.mult[0]=1;

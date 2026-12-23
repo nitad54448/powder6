@@ -389,23 +389,6 @@ function formFactor(ff, radiation, s) {
     return f;
 }
 
-/**
- * Anomalous dispersion of a dataset, as typed: "Fe -3.36 3.20, O 0.05 0.03" (element, f', f'' in electrons;
- * separated by commas, semicolons or new lines). They depend on the wavelength, so they belong to the dataset.
- * @returns {{map: Object<string, number[]>, bad: string[], text: string}} map keyed by the element in capitals
- */
-function parseAnomalous(text) {
-    var map = {}, bad = [], parts = [];
-    String(text || '').split(/[,;\n]+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (s) {
-        var m = /^([A-Za-z]{1,2})\s+(\S+)\s+(\S+)$/.exec(s), fp = m ? Number(m[2].replace('−', '-')) : NaN, fpp = m ? Number(m[3].replace('−', '-')) : NaN;
-        if (!m || !Number.isFinite(fp) || !Number.isFinite(fpp)) { bad.push(s); return; }
-        var el = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
-        map[el.toUpperCase()] = [fp, fpp];
-        parts.push(el + ' ' + fp + ' ' + fpp);
-    });
-    return { map: map, bad: bad, text: parts.join(', ') };
-}
-
 // ---------------------------------------------------------------------------
 //  PROFILE PARAMETERS, BY PROFILE TYPE (names as profile.js reads them)
 // ---------------------------------------------------------------------------
@@ -1166,7 +1149,7 @@ Model.prototype.evalDataset = function (di, v, opts) {
 /** The areas of the Le Bail phases of an evaluation, to hold them during the step of a cycle. */
 function reflectionKey(r) { return [r.h_orig !== undefined?r.h_orig:r.h,r.k_orig !== undefined?r.k_orig:r.k,r.l_orig !== undefined?r.l_orig:r.l].join(','); }
 
-/** Join archived intensity uncertainties to freshly enumerated HKLs. Old tables
+/** Join archived intensity uncertainties to freshly enumerated HKLs. A table
  * without identities cannot safely assign marginal errors after peak crossings. */
 function reindexIntensities(table, refl) {
     if(!table || !Array.isArray(table.hkl))return null;
@@ -2494,7 +2477,7 @@ function evaluate(problem, di) {
 root.RVCore = {
     VERSION: VERSION, METHODS: METHODS, METHOD_LABELS: METHOD_LABELS, expandOps: expandOps, cosets: cosets, laueRotations: laueRotations, isAllowed: isAllowed,
     cellParams: cellParams, cellOf: cellOf, generateReflections: generateReflections, reflectionDmin:reflectionDmin, siteSymmetry: siteSymmetry,
-    sitePosition: sitePosition, formFactor: formFactor, parseAnomalous: parseAnomalous, profileParamsFor: profileParamsFor, INSTRUMENT_PROFILE: INSTRUMENT_PROFILE, INSTRUMENT_PROFILE_TYPES:INSTRUMENT_PROFILE_TYPES, ALL_INSTRUMENT_PROFILE: ALL_INSTRUMENT_PROFILE, instrumentProfileParams: instrumentProfileParams, usesSeparatedProfile: usesSeparatedProfile, SAMPLE_PROFILE: SAMPLE_PROFILE, broadeningConfig: broadeningConfig, sampleProfileNames: sampleProfileNames, PROFILE_PARAMS: PROFILE_PARAMS, PROFILE_LABELS: PROFILE_LABELS,
+    sitePosition: sitePosition, formFactor: formFactor, profileParamsFor: profileParamsFor, INSTRUMENT_PROFILE: INSTRUMENT_PROFILE, INSTRUMENT_PROFILE_TYPES:INSTRUMENT_PROFILE_TYPES, ALL_INSTRUMENT_PROFILE: ALL_INSTRUMENT_PROFILE, instrumentProfileParams: instrumentProfileParams, usesSeparatedProfile: usesSeparatedProfile, SAMPLE_PROFILE: SAMPLE_PROFILE, broadeningConfig: broadeningConfig, sampleProfileNames: sampleProfileNames, PROFILE_PARAMS: PROFILE_PARAMS, PROFILE_LABELS: PROFILE_LABELS,
     classify: classify, defaultLimits: defaultLimits, methodAllows: methodAllows, Model: Model, refine: refine, refineAsync:refineAsync, evaluate: evaluate,
     datasetStats: datasetStats, solveSPD: solveSPD, invSPD: invSPD, normalDependence:normalDependence, profileVarianceGuards:profileVarianceGuards, guardVarianceMinimum:guardVarianceMinimum, varianceViolation:varianceViolation, fracText: fracText, fitChebyshevPoints:fitChebyshevPoints, chebyshevValues:chebyshevValues, splineValues: splineValues, MAX_PRECISION_REFLECTIONS:MAX_PRECISION_REFLECTIONS,
     reflectionKey:reflectionKey, reindexIntensities:reindexIntensities, selectedInverse: selectedInverse

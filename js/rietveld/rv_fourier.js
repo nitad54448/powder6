@@ -59,7 +59,7 @@ RV.fourier = (function(){
     var sv=SV(),ph=St.phaseByKey(sv.phaseKey),ds=St.byId(sv.dsId),I=sv.ints;
     if(!ph||!ds)return 'Choose a phase and a dataset above.';
     if(!ph.atoms.length)return ph.name+' has no atoms: a Fourier map takes its phases from the model. Add atoms, or solve the structure first.';
-    if(!I||I.stale||I.phaseKey!==ph.key||I.dsId!==ds.id)return 'No WPPF intensities for '+ph.name+' in '+ds.name+': fit it by WPPF first (they are prepared automatically).';
+    if(!I||I.phaseKey!==ph.key||I.dsId!==ds.id)return 'No WPPF intensities for '+ph.name+' in '+ds.name+': fit it by WPPF first (they are prepared automatically).';
     var an=St.anomalousFor(ds,[ph.key]);
     if(an.error)return 'Anomalous scattering: '+an.error;
     if(an.enabled && Object.keys(an.map).length)return 'Fourier maps do not support anomalous scattering. Disable that correction and refit WPPF before computing a map.';
@@ -148,7 +148,7 @@ RV.fourier = (function(){
       {key:'label',label:'Label',type:'text',value:'X'+k},{key:'type',label:'Scatterer',type:'text',value:'O',list:'scat-list',hint:'Element or ion of the scattering table: the peak cannot say which.'},
       {key:'x',label:'x',type:'number',value:+p.x.toFixed(4)},{key:'y',label:'y',type:'number',value:+p.y.toFixed(4)},{key:'z',label:'z',type:'number',value:+p.z.toFixed(4)},
       {key:'occ',label:'Occupancy',type:'number',value:1},{key:'B',label:'B /Å²',type:'number',value:0.5}],'Add atom',
-      'Peak of '+p.sigmas.toFixed(1)+' σ, '+p.distance.toFixed(2)+' Å from '+(p.atom||'the nearest atom')+'. The site is worked out from the position; refine its occupancy and B afterwards.');
+      'Peak of '+p.sigmas.toFixed(1)+' σ, '+p.distance.toFixed(2)+' Å from '+esc(p.atom||'the nearest atom')+'. The site is worked out from the position; refine its occupancy and B afterwards.');
     if(!v)return;
     var ds=St.byId(R.dsId),src=ds&&St.hasPhase(ds,ph)?ds.p:ph.v;
     RV.history.take('adding a Fourier peak to '+ph.name);

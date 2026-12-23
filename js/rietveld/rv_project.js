@@ -1,21 +1,39 @@
-/* Portable compressed projects: one little-endian binary copy of each observation
-   column and of the WPPF precision block, JSON model/checkpoint metadata, and optional CF density arrays. */
+/* Portable compressed projects: JSON metadata in project.json, one little-endian binary copy of each observation
+   column and of the precision matrix of each WPPF extraction, and optional CF density arrays. */
 RV.project = (function(){
   'use strict';
   var St=RV.state,S=St.S,columns=['tth','y','sig','weights'];
+  /* The project format. One version is written and read, and nothing is converted: a change to what a file holds raises
+     VERSION, and a file of another version is refused with a message. LAST_BEFORE is the last Powder 6 that reads the
+     formats before this one. */
+  var FORMAT='powder6-project',VERSION=5,LAST_BEFORE='2.51.1';
+  function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
+  // why doc cannot be read as a project, '' when it can
+  function formatIssue(doc){
+    if(!plain(doc) || doc.format!==FORMAT)return 'This is not a Powder 6 project.';
+    if(doc.version===VERSION)return '';
+    if(!Number.isInteger(doc.version))return 'The format version of this project is not readable.';
+    return doc.version<VERSION?'This project was saved by an earlier version of Powder 6 (project format '+doc.version+'), which this version does not read. Open it with Powder 6 '+LAST_BEFORE+', the last version that does.':
+      'This project was saved by a later version of Powder 6 (project format '+doc.version+'). Open it with that version.';
+  }
+  /* In memory a structure solution holds the WPPF extraction it was made from (solution.I), one object for all the
+     solutions made from it. A file writes each extraction once, in a table, and a solution holds its key there. */
+  function extractionKeys(){
+    var keys=new Map();
+    return {of:function(I){if(!keys.has(I))keys.set(I,'x'+(keys.size+1));return keys.get(I);},each:function(fn){keys.forEach(fn);}};   // fn(key, extraction)
+  }
   // Compare saved content, not UI events: rendering and undo can emit the same
   // events as edits. Observation data is immutable and identified by dataKey.
   var savedSnapshot=null;
   /* The document as the saved state: everything project.json carries, except the fields that describe this session
-     rather than the project, plus a fingerprint of the solution state. RV.solve.archiveFingerprint() answers "did the
-     archived extracts, tests and structures change?" without building them: cloning the archive here cost a second
-     copy of every reflection table and of the precision block on every save and every leave-page check. */
+     rather than the project. Two things are named rather than copied, because this runs on every save and every
+     leave-page check: the extraction of each run in History (a run never changes, so its id says which it is) and the
+     solution state, by RV.solve.archiveFingerprint(). */
   function snapshot(){
-    var doc=JSON.parse(St.projectJSON([],{metadataOnly:true}));
+    var doc=JSON.parse(St.projectJSON([],{metadataOnly:true,extraction:extractionKeys().of}));
     delete doc.saved;
     delete doc.selection;delete doc.focus;delete doc.phaseSelection;
-    if(RV.solve && RV.solve.archiveFingerprint)doc.solutionState=RV.solve.archiveFingerprint();
-    else if(RV.solve && RV.solve.archive)doc.solutionState=RV.solve.archive(false);
+    doc.solutionState=RV.solve?RV.solve.archiveFingerprint():null;
     return JSON.stringify(doc);
   }
   function markSaved(value){savedSnapshot=value===undefined?snapshot():value;}
@@ -23,8 +41,8 @@ RV.project = (function(){
     if(savedSnapshot===null)return !!(S.datasets.length || S.phases.length);
     return snapshot()!==savedSnapshot;
   }
-  // saved as the first; all of them are opened (.powder6 is what versions before 2.8 wrote)
-  var EXTENSIONS=['.project','.archive','.powder6'];
+  // saved as the first; both are opened
+  var EXTENSIONS=['.project','.archive'];
   function isProjectName(name){return EXTENSIONS.some(function(e){return String(name || '').toLowerCase().slice(-e.length)===e;});}
   // a zip holding project.json, whatever the file is called (a pattern format may be a zip too: it has no project.json)
   async function isProjectArchive(buffer){
@@ -34,84 +52,121 @@ RV.project = (function(){
   }
   function binary(array){var buffer=new ArrayBuffer(array.length*8),view=new DataView(buffer);for(var i=0;i<array.length;i++)view.setFloat64(i*8,array[i],true);return new Uint8Array(buffer);}
   function values(array){if(array.byteLength%8)throw new Error('Invalid observation column size.');var view=new DataView(array.buffer,array.byteOffset,array.byteLength),out=new Float64Array(array.length/8);for(var i=0;i<out.length;i++)out[i]=view.getFloat64(i*8,true);return out;}
-  // the precision block of the WPPF intensities (RV.sgtest.inputFrom): a flat matrix of doubles and the reflection
-  // index it belongs to, stored as their own little-endian entries
-  var PRECISION_Q='solution/precision.Q.f64',PRECISION_INDEX='solution/precision.index.i32';
-  function ints32(array){var out=new Int32Array(array.length);for(var i=0;i<array.length;i++)out[i]=array[i];return new Uint8Array(out.buffer);}
-  function int32s(bytes){if(bytes.byteLength%4)throw new Error('Invalid precision index size.');if(bytes.byteOffset%4)bytes=bytes.slice();return new Int32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);}
-  async function pack(opts){opts=opts || {};if(typeof JSZip==='undefined')throw new Error('Project compression library is unavailable.');var doc=JSON.parse(St.projectJSON(RV.ui.logEntries?RV.ui.logEntries():[],{metadataOnly:true})),pool=RV.fitHistory.observations(),zip=new JSZip(),index=[];
-    if(opts.compact && doc.fitHistory){doc.fitHistory.records=doc.fitHistory.records.filter(function(r){return r.pinned || r.id===(RV.fitHistory.latest(r.method)||{}).id;});var used=new Set(doc.fitHistory.records.map(function(r){return r.model;}));Object.keys(doc.fitHistory.models).forEach(function(k){if(!used.has(k))delete doc.fitHistory.models[k];});}
-    var needed=new Set(doc.datasets.map(function(d){return d.dataKey;}));if(doc.fitHistory)doc.fitHistory.records.forEach(function(r){r.datasets.concat(r.dependencies || []).forEach(function(d){needed.add(d.dataKey);});});
-    var ordinal=0;for(var key of needed){var raw=pool[key];if(!raw)throw new Error('Missing observations '+key);var row={key:key,columns:{}};for(var c of columns){if(!raw[c])continue;var path='observations/'+ordinal+'/'+c+'.f64';row.columns[c]={path:path,length:raw[c].length};zip.file(path,binary(raw[c]));}index.push(row);ordinal++;}
-    doc.observations=index;if(doc.fitHistory)doc.fitHistory.observations=[];
-    doc.solutionState=RV.solve && RV.solve.archive?RV.solve.archive(!!opts.density,new Set(doc.fitHistory?doc.fitHistory.records.map(function(r){return r.id;}):[])):null;
-    // The WPPF precision block is a square matrix of doubles: 8 bytes a value in its own entry, against ~19 bytes of
-    // text in project.json. It is the largest thing a solved structure puts in a project.
-    var pre=doc.solutionState && doc.solutionState.ints && doc.solutionState.ints.pre;
-    if(pre && Array.isArray(pre.Q) && Array.isArray(pre.index)){
-      zip.file(PRECISION_Q,binary(pre.Q));zip.file(PRECISION_INDEX,ints32(pre.index));
-      pre.Q={path:PRECISION_Q,length:pre.Q.length};pre.index={path:PRECISION_INDEX,length:pre.index.length};
-    }
-    zip.file('project.json',JSON.stringify(doc));
-    return zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:3}},function(p){if(opts.progress)opts.progress(p.percent);});
-  }
+  function ints32(array){return new Uint8Array(Int32Array.from(array).buffer);}
+  function int32s(bytes){if(bytes.byteOffset%4)bytes=bytes.slice();return new Int32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);}
   // Limits on what an archive may claim, so a damaged or hostile file fails with a message instead of exhausting memory.
   var LIMITS={json:256e6,column:8e8,rows:100000,files:100000,archive:512e6,decoded:1e9};
-  // Advisory only: JSZip's per-entry header record. A missing one returns null, and the caller then relies on
-  // the decoded length (project.json) or on the field length it validated itself (observation columns).
-  function declaredSize(entry){var d=entry && entry._data;return d && Number.isFinite(d.uncompressedSize)?d.uncompressedSize:null;}
-  function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
-  async function unpack(buffer){if(typeof JSZip==='undefined')throw new Error('Project compression library is unavailable.');
-    if(buffer.byteLength>LIMITS.archive)throw new Error('Project archive is too large.');
-    var zip=await JSZip.loadAsync(buffer),entries=Object.values(zip.files);
-    if(entries.length>LIMITS.files)throw new Error('Too many files in project archive.');
-    var total=0;
-    entries.forEach(function(file){if(file.dir)return;var n=declaredSize(file);if(!Number.isSafeInteger(n) || n<0)throw new Error('Invalid archive entry size.');total+=n;if(total>LIMITS.archive)throw new Error('Project archive uncompressed size exceeds the limit.');});
-    var entry=zip.file('project.json');if(!entry)throw new Error('This archive is not a Powder 6 project.');
-    // A declared size is only a cheap early exit: it comes from JSZip's private header record, which is not
-    // guaranteed to be there. The decoded length is the authoritative check, so the limit still holds when
-    // the header cannot be read.
-    var size=declaredSize(entry);if(size!==null && size>LIMITS.json)throw new Error('project.json is too large to be a Powder 6 project.');
-    var json;try{json=await entry.async('string');}catch(e){throw new Error('project.json could not be read.');}
-    if(json.length>LIMITS.json)throw new Error('project.json is too large to be a Powder 6 project.');
-    var doc;try{doc=JSON.parse(json);}catch(e){throw new Error('project.json is not valid JSON.');}
-    // 4 stores the precision block as its own entry; 3 kept it in project.json, which reads back the same way.
-    if(!plain(doc) || doc.format!=='powder6-project' || !(doc.version===3 || doc.version===4))throw new Error('Unsupported project format.');
-    var pool=Object.create(null),rows=doc.observations;if(!Array.isArray(rows))throw new Error('Missing project observations.');if(rows.length>LIMITS.rows)throw new Error('Too many observation sets.');if(!Array.isArray(doc.datasets))throw new Error('Missing project datasets.');
-    // Validate every reference before decoding any column. Count repeated paths
-    // too: each reference allocates another output and a temporary byte array.
-    var decoded=(size || 0)*4,keys=new Set();
-    for(var row of rows){if(!plain(row) || typeof row.key!=='string' || keys.has(row.key) || !plain(row.columns))throw new Error('Invalid observation identifier.');keys.add(row.key);for(var c of columns){var field=row.columns[c];if(!field)continue;
-        if(!plain(field) || typeof field.path!=='string' || !Number.isSafeInteger(field.length) || field.length<0 || field.length*8>LIMITS.column)throw new Error('Invalid observation column.');
-        var file=zip.file(field.path);if(!file)throw new Error('Missing observation column '+field.path);var declared=declaredSize(file);if(declared!==null && declared!==field.length*8)throw new Error('Observation column length mismatch.');
-        decoded+=field.length*16;if(decoded>LIMITS.decoded)throw new Error('Project decoded observations exceed the memory limit.');
-      }}
-    // Validate precision entries and their peak allocations before decoding any binary columns.
-    var pre=doc.solutionState && plain(doc.solutionState.ints) && doc.solutionState.ints.pre;
-    if(plain(pre) && plain(pre.Q) && typeof pre.Q.path==='string'){
-      var qf=zip.file(pre.Q.path),xf=plain(pre.index) && typeof pre.index.path==='string'?zip.file(pre.index.path):null;
-      if(!qf || !xf)throw new Error('Missing the WPPF precision block.');
-      if(!Number.isSafeInteger(pre.Q.length) || pre.Q.length<0 || pre.Q.length*8>LIMITS.column || !Number.isSafeInteger(pre.index.length) || pre.index.length<0 || pre.index.length*4>LIMITS.column)throw new Error('Invalid WPPF precision block.');
-      if(declaredSize(qf)!==pre.Q.length*8)throw new Error('WPPF precision block length mismatch.');
-      if(declaredSize(xf)!==pre.index.length*4)throw new Error('WPPF precision index length mismatch.');
-      // Inflated bytes, typed output and boxed-array conversion (conservative allowance).
-      decoded+=pre.Q.length*32+pre.index.length*24;
-      if(decoded>LIMITS.decoded)throw new Error('Project decoded precision block exceeds the memory limit.');
+  // memory while a file is read, in bytes per byte: the text and the objects of project.json; a binary entry, which is
+  // inflated and then copied into its array
+  var JSON_COST=4,BINARY_COST=2;
+  /* The limit that a project goes over, in words, '' when it goes over none. pack asks before it writes and unpack before
+     it decodes, and both count the same way, so a project that can be saved can be opened. size: {files, json, total (all
+     entries, uncompressed), decoded}, in bytes but for files; a size that is not given is not checked. */
+  function overLimit(size){
+    function over(n,limit,what){return n>limit?what+' ('+Math.round(n/1e6)+' MB, the limit is '+Math.round(limit/1e6)+' MB)':'';}
+    return (size.files>LIMITS.files?'too many files ('+size.files+', the limit is '+LIMITS.files+')':'') || over(size.json,LIMITS.json,'project.json is too large') ||
+      over(size.total,LIMITS.archive,'its uncompressed size is too large') || over(size.decoded,LIMITS.decoded,'reading it takes too much memory');
+  }
+  var ADVICE=' Save it with Compact history, delete runs in History, or divide the datasets between several projects.';
+  // the JSON form of an extraction: a copy without its precision matrix and index, which go into binary entries
+  function extractionJSON(I,pre){return Object.assign(JSON.parse(JSON.stringify(Object.assign({},I,{pre:null}),function(k,v){return ArrayBuffer.isView(v)?Array.from(v):v;})),{pre:pre});}
+  // everything a project file holds, not yet compressed: {zip, size (see overLimit)}
+  function compose(opts){
+    var keys=extractionKeys(),zip=new JSZip(),size={files:1,json:0,total:0,decoded:0},pool=RV.fitHistory.observations(),
+      doc=JSON.parse(St.projectJSON(RV.ui.logEntries?RV.ui.logEntries():[],{metadataOnly:true,extraction:keys.of}));
+    // a binary entry; returns what project.json says of it
+    function entry(path,length,bytes){zip.file(path,bytes);size.files++;size.total+=bytes.length;size.decoded+=bytes.length*BINARY_COST;return {path:path,length:length};}
+    if(opts.compact){doc.fitHistory.records=doc.fitHistory.records.filter(function(r){return r.pinned || r.id===(RV.fitHistory.latest(r.method)||{}).id;});var models=new Set(doc.fitHistory.records.map(function(r){return r.model;}));Object.keys(doc.fitHistory.models).forEach(function(k){if(!models.has(k))delete doc.fitHistory.models[k];});}
+    var records=doc.fitHistory.records,needed=new Set(doc.datasets.map(function(d){return d.dataKey;}));
+    records.forEach(function(r){r.datasets.concat(r.dependencies || []).forEach(function(d){needed.add(d.dataKey);});});
+    doc.observations=Array.from(needed).map(function(key,i){
+      var raw=pool[key],row={key:key,columns:{}};if(!raw)throw new Error('Missing observations '+key);
+      columns.forEach(function(c){if(raw[c])row.columns[c]=entry('observations/'+i+'/'+c+'.f64',raw[c].length,binary(raw[c]));});
+      return row;
+    });
+    doc.fitHistory.observations=[];
+    var sol=doc.solutionState=RV.solve?RV.solve.archive(!!opts.density,keys.of):null,used=new Set(records.map(function(r){return r.solution && r.solution.I;}));
+    if(sol)[sol.ints,sol.cf && sol.cf.I,sol.wy && sol.wy.I].forEach(function(k){used.add(k);});
+    // The precision matrix is square, 8 bytes a value here against ~19 bytes of text in project.json: the largest thing a
+    // solved structure puts in a project.
+    doc.extractions={};
+    keys.each(function(key,I){
+      if(!used.has(key))return;   // only a run that a compact save leaves out was made from it
+      var pre=I.pre,path='extractions/'+key+'/';
+      doc.extractions[key]=extractionJSON(I,pre?Object.assign({},pre,{Q:entry(path+'Q.f64',pre.Q.length,binary(pre.Q)),index:entry(path+'index.i32',pre.index.length,ints32(pre.index))}):null);
+    });
+    var json=JSON.stringify(doc);zip.file('project.json',json);
+    size.json=new TextEncoder().encode(json).length;size.total+=size.json;size.decoded+=size.json*JSON_COST;
+    return {zip:zip,size:size};
+  }
+  async function pack(opts){
+    opts=opts || {};if(typeof JSZip==='undefined')throw new Error('Project compression library is unavailable.');
+    var made;try{made=compose(opts);}catch(e){throw e instanceof RangeError?new Error('it is too large for one file.'+ADVICE):e;}
+    var issue=overLimit(made.size),out;
+    if(!issue){
+      out=await made.zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:3}},function(p){if(opts.progress)opts.progress(p.percent);});
+      issue=overLimit({total:out.byteLength});
     }
-    for(var row of rows){var raw={key:row.key};for(var c of columns){var field=row.columns[c];if(!field){raw[c]=null;continue;}var file=zip.file(field.path);
-        var array=values(await file.async('uint8array'));if(array.length!==field.length)throw new Error('Observation column length mismatch.');raw[c]=array;}
+    if(issue)throw new Error('it could not be opened again: '+issue+'.'+ADVICE);
+    return out;
+  }
+  // Advisory only: JSZip's per-entry header record.
+  function declaredSize(entry){var d=entry && entry._data;return d && Number.isFinite(d.uncompressedSize)?d.uncompressedSize:null;}
+  function refuse(size){var issue=overLimit(size);if(issue)throw new Error('This project is too large to open: '+issue+'.');}
+  async function unpack(buffer){
+    if(typeof JSZip==='undefined')throw new Error('Project compression library is unavailable.');
+    refuse({total:buffer.byteLength});
+    var zip=await JSZip.loadAsync(buffer),entries=Object.values(zip.files).filter(function(file){return !file.dir;}),total=0;
+    refuse({files:entries.length});
+    entries.forEach(function(file){var n=declaredSize(file);if(!Number.isSafeInteger(n) || n<0)throw new Error('Invalid archive entry size.');total+=n;});
+    refuse({total:total});
+    var entry=zip.file('project.json');if(!entry)throw new Error('This archive is not a Powder 6 project.');
+    var decoded=declaredSize(entry)*JSON_COST;refuse({json:declaredSize(entry),decoded:decoded});
+    var json;try{json=await entry.async('string');}catch(e){throw new Error('project.json could not be read.');}
+    var doc;try{doc=JSON.parse(json);}catch(e){throw new Error('project.json is not valid JSON.');}
+    var issue=formatIssue(doc);if(issue)throw new Error(issue);
+    /* Every reference to a binary entry ({path, length}: length values of width bytes) is checked before any entry is
+       decoded. Repeated paths count too: each reference allocates an output and a temporary byte array. */
+    function check(field,width,what){
+      if(!plain(field) || typeof field.path!=='string' || !Number.isSafeInteger(field.length) || field.length<0 || field.length*width>LIMITS.column)throw new Error('Invalid '+what+'.');
+      var file=zip.file(field.path);if(!file)throw new Error('Missing '+what+' '+field.path+'.');
+      if(declaredSize(file)!==field.length*width)throw new Error('Length mismatch of '+what+' '+field.path+'.');
+      decoded+=field.length*width*BINARY_COST;refuse({decoded:decoded});
+    }
+    async function read(field,width){var bytes=await zip.file(field.path).async('uint8array');if(bytes.length!==field.length*width)throw new Error('Length mismatch of '+field.path+'.');return bytes;}
+    var pool=Object.create(null),rows=doc.observations,keys=new Set();
+    if(!Array.isArray(rows))throw new Error('Missing project observations.');if(rows.length>LIMITS.rows)throw new Error('Too many observation sets.');if(!Array.isArray(doc.datasets))throw new Error('Missing project datasets.');
+    rows.forEach(function(row){
+      if(!plain(row) || typeof row.key!=='string' || keys.has(row.key) || !plain(row.columns))throw new Error('Invalid observation identifier.');
+      keys.add(row.key);columns.forEach(function(c){if(row.columns[c])check(row.columns[c],8,'observation column');});
+    });
+    if(!plain(doc.extractions))throw new Error('Missing project extractions.');
+    var extractions=new Map(Object.entries(doc.extractions));delete doc.extractions;
+    extractions.forEach(function(I,key){
+      var pre=plain(I)?I.pre:null;
+      if(!plain(I) || !Array.isArray(I.refl) || !Array.isArray(I.det) || (pre!==null && !plain(pre)))throw new Error('Invalid WPPF extraction '+key+'.');
+      if(!pre)return;
+      check(pre.Q,8,'WPPF precision matrix');check(pre.index,4,'WPPF precision index');
+      if(pre.n!==pre.index.length || pre.Q.length!==pre.n*pre.n)throw new Error('The precision matrix of WPPF extraction '+key+' is not square.');
+    });
+    for(var row of rows){
+      var raw=pool[row.key]={key:row.key};for(var c of columns)raw[c]=row.columns[c]?values(await read(row.columns[c],8)):null;
       if(!raw.tth || !raw.y || raw.tth.length!==raw.y.length)throw new Error('Invalid powder observations.');
       if(raw.sig && raw.sig.length!==raw.tth.length)throw new Error('Observation uncertainty length mismatch.');
       if(raw.weights && raw.weights.length!==raw.tth.length)throw new Error('Observation weights length mismatch.');
-      pool[row.key]=raw;}
-    doc.datasets.forEach(function(d){var raw=plain(d) && typeof d.dataKey==='string'?pool[d.dataKey]:null;if(!raw)throw new Error('Missing observations for '+(plain(d) && d.name || 'a dataset'));columns.forEach(function(c){d[c]=raw[c] || null;});});
-    if(doc.fitHistory)doc.fitHistory.observations=Object.values(pool).map(function(raw){var o={key:raw.key};columns.forEach(function(c){o[c]=raw[c] || null;});return o;});
-    // The validated precision block, restored as the arrays RV.sgtest reads.
-    if(qf && xf){
-      var q=values(await qf.async('uint8array'));if(q.length!==pre.Q.length)throw new Error('WPPF precision block length mismatch.');
-      var xi=int32s(await xf.async('uint8array'));if(xi.length!==pre.index.length)throw new Error('WPPF precision index length mismatch.');
-      pre.Q=Array.from(q);pre.index=Array.from(xi);
     }
+    for(var I of extractions.values()){
+      if(!I.pre)continue;
+      I.pre.Q=values(await read(I.pre.Q,8));I.pre.index=int32s(await read(I.pre.index,4));
+      if(I.pre.index.some(function(i){return !plain(I.refl[i]);}))throw new Error('A WPPF precision index names a reflection that the extraction does not hold.');
+    }
+    doc.datasets.forEach(function(d){var raw=plain(d) && typeof d.dataKey==='string'?pool[d.dataKey]:null;if(!raw)throw new Error('Missing observations for '+(plain(d) && d.name || 'a dataset'));columns.forEach(function(c){d[c]=raw[c];});});
+    // the runs and the solutions get their extraction back in place of its key
+    function link(owner,field){var I=extractions.get(owner[field]);if(!I)throw new Error('This project names WPPF intensities that it does not hold.');owner[field]=I;}
+    var history=plain(doc.fitHistory)?doc.fitHistory:null,sol=plain(doc.solutionState)?doc.solutionState:{};
+    if(history){history.observations=Object.values(pool);(Array.isArray(history.records)?history.records:[]).forEach(function(r){if(plain(r) && plain(r.solution))link(r.solution,'I');});}
+    ['cf','wy'].forEach(function(k){if(plain(sol[k]) && sol[k].error==null)link(sol[k],'I');});
+    if(sol.ints!=null)link(sol,'ints');
     return doc;
   }
   /* Ask what to keep, then WHERE (Save As, while the click still counts), then compress and write. Every way out
@@ -136,16 +191,17 @@ RV.project = (function(){
     if(!target){ui.toast('Project not saved (cancelled).','info');return;}
     if(S.busy){ui.toast('A calculation started meanwhile: the project was not saved. Save again when it ends.','warn');return;}
     St.setBusy(true,'Compressing project…');
+    var writing=false;
     try{
       var savingSnapshot=snapshot();
       var output=await pack({compact:choice.compact,density:choice.density,progress:function(p){ui.progress(p,100,'Saving '+p.toFixed(0)+'%');}});
-      await ui.writeSaveTarget(target,output,'application/zip');
+      writing=true;await ui.writeSaveTarget(target,output,'application/zip');
       markSaved(savingSnapshot);
       var size=(output.byteLength/1000000).toFixed(2)+' MB';
       ui.toast(target.download?'Saved project '+target.name+' ('+size+') to your browser’s download folder. If it is not there, look for a blocked-download notice next to the address bar.':'Saved project as '+target.name+' ('+size+').','ok');
     }catch(x){
-      ui.toast('The project could not be saved: '+(x && x.message || x)+'.'+(target.handle?' The file '+target.name+' may have been left empty; save again.':' Nothing was downloaded.'),'err');
+      ui.toast('The project could not be saved: '+String(x && x.message || x).replace(/\.$/,'')+'.'+(!target.handle?' Nothing was downloaded.':writing?' The file '+target.name+' may have been left empty; save again.':' Nothing was written to '+target.name+'.'),'err');
     }finally{St.setBusy(false);ui.progress(0,0);}
   }
-  return {pack:pack,unpack:unpack,save:save,markSaved:markSaved,hasUnsavedChanges:hasUnsavedChanges,binary:binary,values:values,EXTENSIONS:EXTENSIONS,isProjectName:isProjectName,isProjectArchive:isProjectArchive};
+  return {FORMAT:FORMAT,VERSION:VERSION,formatIssue:formatIssue,extractionKeys:extractionKeys,pack:pack,unpack:unpack,save:save,markSaved:markSaved,hasUnsavedChanges:hasUnsavedChanges,binary:binary,values:values,EXTENSIONS:EXTENSIONS,isProjectName:isProjectName,isProjectArchive:isProjectArchive};
 })();

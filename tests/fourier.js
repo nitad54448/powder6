@@ -22,7 +22,7 @@
     await RV.cmd.fit();await frame();
     q('#tab-structure').click();await frame();
     const sv=RV.solve.state;
-    check(sv.ints && !sv.ints.stale,'No WPPF intensities after the fit');
+    check(sv.ints && !RV.solve.staleNote(),'No WPPF intensities after the fit');
     check(q('#sv-fo-status') && q('[data-fo="run"]'),'The Fourier map block is missing from Structure');
     check(!q('[data-fo="run"]').disabled,'Compute the map is disabled although the atoms and the WPPF intensities are there');
     record('the Fourier map block is part of Commands → Structure');
@@ -72,7 +72,7 @@
       check(q('[data-fo="run"]').disabled && /values changed/.test(q('[data-fo="run"]').title),'Structure hidden: Compute the map is enabled on intensities of values since changed: '+q('[data-fo="run"]').title);
       // saved now and read back (a project reopened): the values it is compared with are then the changed ones, so the
       // archive must say it is out of date
-      const saved=RV.solve.archive(false);check(saved.ints && saved.ints.stale===true,'Outdated intensities were saved as current');
+      const saved=RV.solve.archive(false);check(saved.ints && saved.intsStale===true,'Outdated intensities were saved as current');
       RV.solve.restoreArchive(saved,{silent:true});check(/values changed/.test(RV.solve.staleNote()),'Outdated intensities read back from a project are taken as current: '+RV.solve.staleNote());
       St.setParam('zero',zero0,[ds]);await RV.cmd.fit();
       record('Structure hidden: kept intensities of changed values disable the map, also once saved and read back');

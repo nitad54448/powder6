@@ -141,7 +141,7 @@ RV.cmd = (function () {
       var f = files[i], buf;
       try { buf = await ui.readBuffer(f); } catch (e) { ui.toast(f.name + ': ' + e.message, 'err'); continue; }
       if(!importReady(context))return;
-      // a project: saved as .project (also read: .archive, and .powder6 from earlier versions), or any zip holding project.json
+      // a project: named .project or .archive, or any zip holding project.json
       var isProject=RV.project.isProjectName(f.name) || await RV.project.isProjectArchive(buf);if(!importReady(context))return;
       if(isProject){try{var document=await RV.project.unpack(buf);if(!importReady(context))return;project={name:f.name,document:document};}catch(e){ui.toast(f.name+': '+e.message,'err');}continue;}
       var head = '';
@@ -936,14 +936,14 @@ RV.cmd = (function () {
     // only what was changed is applied, so datasets measured differently keep their own wavelength or range
     var want = { anode: v.anode, lambda1: v.lambda1, lambda2: v.lambda2, ratio: v.ratio, radiation: v.radiation, pol: v.pol,
                  monoTth: Number.isFinite(v.monoTth) ? v.monoTth : i.monoTth, polFrac: Number.isFinite(v.polFrac) ? v.polFrac : i.polFrac,
-                 radiusMM:Number.isFinite(v.radiusMM)?v.radiusMM:i.radiusMM || 0, anomalous:'', anomalousEnabled:v.anomalousEnabled }, changed = {};
+                 radiusMM:Number.isFinite(v.radiusMM)?v.radiusMM:i.radiusMM || 0, anomalousEnabled:v.anomalousEnabled }, changed = {};
     if (want.anode === anode) delete want.anode;
     Object.keys(want).forEach(function (k) { if (list.length === 1 || want[k] !== i[k]) changed[k] = want[k]; });
     var keys = Object.keys(changed).filter(function (k) { return k !== 'anode'; });
     if (!keys.length) { ui.toast('Nothing changed.', 'info'); return; }
     snapshot('instrument of ' + plural(list.length, 'dataset'));
     St.setInstrument(list, changed);
-    var LBL = { radiusMM:'goniometer radius /mm', anomalous: 'legacy anomalous overrides', anomalousEnabled:'anomalous scattering', lambda1: 'λ1', lambda2: 'λ2', ratio: 'ratio', radiation: 'radiation', pol: 'polarisation', monoTth: 'monochromator 2θ', polFrac: 'polarised fraction', tthMin: 'from', tthMax: 'to' };
+    var LBL = { radiusMM:'goniometer radius /mm', anomalousEnabled:'anomalous scattering', lambda1: 'λ1', lambda2: 'λ2', ratio: 'ratio', radiation: 'radiation', pol: 'polarisation', monoTth: 'monochromator 2θ', polFrac: 'polarised fraction', tthMin: 'from', tthMax: 'to' };
     ui.toast('Instrument of ' + plural(list.length, 'dataset') + ': ' + keys.map(function (k) { return LBL[k] + ' ' + changed[k]; }).join(', ') + '.', 'ok');
   }
   // ---------------------------------------------------------------- background and excluded regions
@@ -1199,7 +1199,7 @@ RV.cmd = (function () {
     if(cleanControls)cleanControls();
     if (!v) return;
     var inst = Object.assign(St.instCopy(base), { anode: v.anode, lambda1: v.lambda1, lambda2: v.lambda2, ratio: v.ratio, radiation: v.radiation, pol: v.pol,
-                                                 monoTth: Number.isFinite(v.monoTth) ? v.monoTth : base.monoTth, polFrac: Number.isFinite(v.polFrac) ? v.polFrac : base.polFrac, anomalous:'', anomalousEnabled:v.anomalousEnabled });
+                                                 monoTth: Number.isFinite(v.monoTth) ? v.monoTth : base.monoTth, polFrac: Number.isFinite(v.polFrac) ? v.polFrac : base.polFrac, anomalousEnabled:v.anomalousEnabled });
     var ds;
     St.setBusy(true,'Simulating a powder pattern…');
     await new Promise(function(resolve){setTimeout(resolve,20);});
@@ -1558,13 +1558,7 @@ RV.cmd = (function () {
   function stop() { if (running) running.cancel(); if (RV.solve) RV.solve.stop(); }
 
   // ---------------------------------------------------------------- projects
-  function saveProject() {
-    if(RV.project)return RV.project.save();
-    if (!need(S.datasets.length || S.phases.length, 'Nothing to save yet.')) return;
-    var lines = ui.logEntries();
-    ui.download('rietveld_project_' + ui.fileStamp() + '.json', St.projectJSON(lines), 'application/json');
-    ui.toast('Saved the project: ' + plural(S.phases.length, 'phase') + ', ' + plural(S.datasets.length, 'dataset') + ', settings and the Log.', 'ok');
-  }
+  function saveProject() { return RV.project.save(); }
   async function openProject(text) {
     if (!idle()) return;var context=importContext();
     // The bundled preset files are part of the document: let them land first, so the project's own start values are
@@ -1574,14 +1568,16 @@ RV.cmd = (function () {
     var doc;
     try { doc = typeof text==='object'?text:JSON.parse(text); } catch (e) { throw new Error('the project file is not valid JSON'); }
     var pj = St.prepareProject(doc);
+    if(RV.solve)RV.solve.checkArchive(doc.solutionState);
     if ((S.datasets.length || S.phases.length) && !(await ui.confirm('Reading a project replaces the ' + plural(S.phases.length, 'phase') + ' and the ' + plural(S.datasets.length, 'dataset') + ' in memory and clears their restore points: it cannot be undone. Save the current project first if you need it.', 'Read project', false, 'Read project'))) return;
     if(!importReady(context))return;
-    // a project is read as it was saved: nothing of the session before it can be restored into it
+    // a project is read as it was saved: nothing of the session before it can be restored into it, or stays chosen
     if (RV.history && RV.history.clear) RV.history.clear();
-    if(RV.solve && RV.solve.restoreArchive)RV.solve.restoreArchive(null,{silent:true});
+    if(RV.solve)RV.solve.restoreArchive(null,{silent:true});
+    if(RV.layout)RV.layout.forgetRuns();
     pj.holdNotes=true;St.commitProject(pj);
     if(RV.absorption && RV.absorption.restoreUser)RV.absorption.restoreUser(doc.absorption || null);
-    if(RV.solve && RV.solve.restoreArchive)RV.solve.restoreArchive(doc.solutionState);
+    if(RV.solve)RV.solve.restoreArchive(doc.solutionState);
     if(RV.project && RV.project.markSaved)RV.project.markSaved();
     ui.logLoad(pj.log, 'Log saved with the project, ' + plural(pj.log.length, 'line') + ' (newest first):');
     // settings the project held but could not use: logged after the saved Log (so they are on top and saved with it), and in the closing message

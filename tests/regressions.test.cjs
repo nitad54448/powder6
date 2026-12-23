@@ -71,6 +71,14 @@ function fitted(a = model()) {
   return a;
 }
 
+// An extraction of dataset a.ds and the structure runs made from it, with what RV.solve always writes in them.
+function extraction(a, stamp = 's1') {
+  return { stamp, dsId: a.ds.id, dsName: a.ds.name, phaseName: 'test', phaseKey: 'p1', sg: { symbol: 'Fm-3m', number: 225, hall: '-F 4 2 3' }, cell: { a: 5, b: 5, c: 5, alpha: 90, beta: 90, gamma: 90 },
+    lambda: a.ds.inst.lambda1, det: [], refl: [{ h: 1 }, { h: 2 }], pre: { n: 2, available: 2, s2: 1.25, Q: Float64Array.from([1, 0.5, 0.5, 2]), index: [0, 1] } };
+}
+const cfRun = (I, more) => ({ I, o: {}, best: { bestR: .3 }, sites: [], failed: [], ...more });
+const wyRun = (I, more) => ({ I, o: {}, results: { zStopped: { skipped: [], cut: [] } }, log: [], sols: [{ z: 1, sites: [] }], pick: 0, ...more });
+
 test('Fourier maps retain independent observations with the extraction group sentinel', () => {
   const FM=require('../js/fourier_map.js'), identity={r:[1,0,0,0,1,0,0,0,1],t:[0,0,0]};
   const opts={cell:{a:5,b:5,c:5,alpha:90,beta:90,gamma:90},ops:[identity],
@@ -885,14 +893,12 @@ test('a structure CIF must give every cell parameter the crystal system leaves f
   assert.equal(partial.atomsSkipped, 1);
 });
 
-test('a dataset saved without an id does not take the id of a later dataset', () => {
+test('datasets keep the ids they were saved with, and new ones are numbered above them', () => {
   const a = app();
-  a.state.commitProject(a.state.prepareProject({ format: 'powder6-project', version: 3, phases: [], datasets: [
-    { name: 'old', tth: [10, 11, 12], y: [1, 2, 3] }, { id: 1, name: 'new', tth: [10, 11, 12], y: [4, 5, 6] }] }));
-  const ids = a.S.datasets.map(d => d.id);
-  assert.equal(new Set(ids).size, 2, 'duplicate dataset ids ' + ids);
-  assert.equal(a.state.byId(1).name, 'new');
-  assert.ok(a.S.nextId > Math.max(...ids));
+  a.state.commitProject(a.state.prepareProject({ format: 'powder6-project', version: a.context.RV.project.VERSION, phases: [], datasets: [
+    { id: 7, name: 'first', tth: [10, 11, 12], y: [1, 2, 3] }, { id: 1, name: 'second', tth: [10, 11, 12], y: [4, 5, 6] }] }));
+  assert.deepEqual(a.S.datasets.map(d => [d.id, d.name]), [[7, 'first'], [1, 'second']]);
+  assert.equal(a.S.nextId, 8);
 });
 
 test('undo keeps the Le Bail intensities of the last fit', () => {
@@ -1246,11 +1252,11 @@ test('a History run report lists settings, phases, statistics and every paramete
   assert.match(text,/## Instrument and background/);
 });
 test('a stopped Wyckoff solution in History reports its solutions and sites, and History survives save and load', () => {
-  const a=fitted(),h=a.context.RV.fitHistory;
-  const I={dsId:a.ds.id,dsName:a.ds.name,phaseName:'test',phaseKey:'p1',sg:{symbol:'Fm-3m',number:225}};
+  const a=fitted(),h=a.context.RV.fitHistory,I=extraction(a);
+  a.context.RV.solve={wyStatus:()=>'Stopped',wyStopSummary:()=>'yes'};
   const site={element:'Na',wyckoff:'4a',multiplicity:4,x:0,y:0,z:0};
-  h.solution('wy',{I,formula:'NaCl',n:20,note:'',o:{particles:64,iterations:10,restarts:1},stopped:true,salvaged:'Stopped.',seconds:'1.0',pick:0,
-    sols:[{z:4,rho:2.16,assignment:'Na 4a, Cl 4b',refinement:{R:.08},searchCC:.95,sites:[site]},{z:8,assignment:'Na 8c',refinement:null,unrefined:true,ranked:false,sites:[site]}]});
+  h.solution('wy',wyRun(I,{formula:'NaCl',n:20,note:'',o:{particles:64,iterations:10,restarts:1},results:{stopped:true,salvaged:'Stopped.'},salvaged:'Stopped.',seconds:'1.0',
+    sols:[{z:4,rho:2.16,assignment:'Na 4a, Cl 4b',refinement:{R:.08},searchCC:.95,sites:[site]},{z:8,assignment:'Na 8c',refinement:null,unrefined:true,ranked:false,sites:[site]}]}));
   const r=h.list('wppf','wy').pop(),text=h.runReport(r);
   assert.match(text,/## Wyckoff search/);assert.match(text,/Stopped\tyes/);assert.match(text,/Kept after\tStopped\./);
   assert.match(text,/## Solutions \(2\)\nZ\t.*\n4\t2\.16\t8\.00 %/);assert.match(text,/\n8\t—\tnot refined\t/);
@@ -1304,18 +1310,38 @@ test('history count and byte budgets prune oldest unkept results while preservin
   assert.ok(h.find(first.id));assert.ok(h.usage().history<=1000000);
 });
 
-test('charge-flipping and Wyckoff records have their own History quota and never evict fits', () => {
+test('charge-flipping and Wyckoff records have their own History quota, in number and in size, and never evict fits', () => {
   const a=fitted(),h=a.context.RV.fitHistory;a.state.setSetting('historyCount',2);a.state.setCalculation('wppf');a.ds.stats={ok:true,msg:'converged'};
-  const fits=[0,1].map(()=>h.complete(h.begin([a.ds],false),[a.ds]));
-  const I={dsId:a.ds.id,dsName:a.ds.name,phaseName:'x',phaseKey:'p1',sg:{symbol:'P1',number:1}};
-  for(let i=0;i<5;i++){h.solution('cf',{I,sites:[],best:{bestR:.3}});h.solution('wy',{I,sols:[]});}
+  const fits=[0,1].map(()=>h.complete(h.begin([a.ds],false),[a.ds])),I=extraction(a);
+  for(let i=0;i<5;i++){h.solution('cf',cfRun(I));h.solution('wy',wyRun(I));}
   assert.ok(fits.every(r=>h.find(r.id)),'a structure search evicted a WPPF fit');
-  assert.equal(h.list('wppf','fit').length,2);assert.equal(h.list('wppf','cf').length,2);assert.equal(h.list('wppf','wy').length,2);
+  const counts=()=>['fit','cf','wy'].map(kind=>h.list('wppf',kind).length);
+  assert.deepEqual(counts(),[2,2,2]);
+  // one megabyte for each kind: structure runs larger than that together leave the fits alone, and the last run of each
+  // kind of search stays whatever its size
+  a.state.setSetting('historyMB',1);
+  const log=Array.from({length:7000},(_,i)=>'line '+i+' '+'x'.repeat(90));
+  for(let i=0;i<2;i++)h.solution('wy',wyRun(I,{log}));
+  assert.deepEqual(counts(),[2,2,1]);
+  h.solution('wy',wyRun(I,{log:log.concat(log)}));assert.deepEqual(counts(),[2,2,1]);
+  assert.ok(fits.every(r=>h.find(r.id)),'a large structure run evicted a WPPF fit');
+});
+test('the runs made from one extraction share it, in memory, in the size of History and in a project file', async () => {
+  const a=fitted(),h=a.context.RV.fitHistory,I=extraction(a),n=300;a.state.setCalculation('wppf');a.ds.stats={ok:true,msg:'converged'};
+  I.refl=Array.from({length:n},(_,i)=>({h:i}));I.pre={n,available:n,s2:1,Q:new Float64Array(n*n).fill(1/3),index:I.refl.map((_,i)=>i)};
+  const first=h.solution('cf',cfRun(I)),one=h.usage().history,second=h.solution('wy',wyRun(I));
+  assert.equal(first.solution.I,I);assert.equal(second.solution.I,I);
+  assert.ok(one>n*n*8 && h.usage().history-one<n*n,'the extraction is counted for each run: '+one+' then '+h.usage().history);
+  const packed=await a.context.RV.project.pack(),zip=await a.context.JSZip.loadAsync(packed);
+  assert.deepEqual(Object.keys(zip.files).filter(f=>/Q\.f64$/.test(f)),['extractions/x1/Q.f64']);
+  const doc=await a.context.RV.project.unpack(packed);a.state.commitProject(a.state.prepareProject(doc));
+  const runs=h.list('wppf').filter(r=>r.kind!=='fit').map(r=>r.solution.I);
+  assert.equal(runs.length,2);assert.equal(runs[0],runs[1]);assert.equal(runs[0].pre.Q.length,n*n);assert.equal(runs[0].pre.Q[5],1/3);
 });
 test('a project History is checked record by record: unrestorable runs are dropped, ids stay unique', () => {
   const a=fitted(),h=a.context.RV.fitHistory,r=h.complete(h.begin([a.ds],false),[a.ds]);
   const doc=JSON.parse(JSON.stringify(h.exportData(false)));
-  const orphan=JSON.parse(JSON.stringify(r));orphan.id='run-41';orphan.datasets[0].dataKey='gone';delete orphan.kind;
+  const orphan=JSON.parse(JSON.stringify(r));orphan.id='run-41';orphan.datasets[0].dataKey='gone';
   doc.records.push(orphan);doc.active={rietveld:{id:'run-41'}};doc.serial=2;
   const out=h.validate(doc,[]);
   assert.deepEqual(Array.from(out.dropped),['run-41']);assert.equal(out.records.length,1);assert.equal(out.records[0].kind,'fit');
@@ -1325,6 +1351,8 @@ test('a project History is checked record by record: unrestorable runs are dropp
   assert.equal(h.validate(noObs,[]).records.length,0);
   const dup=Object.assign({},doc,{records:[doc.records[0],doc.records[0]]});
   assert.throws(()=>h.validate(dup,[]),/Invalid calculation checkpoint run-\d+/);
+  const without=field=>{const run=JSON.parse(JSON.stringify(doc.records[0]));delete run[field];return Object.assign({},doc,{records:[run]});};
+  for(const field of ['kind','model','options','datasets','refined'])assert.throws(()=>h.validate(without(field),[]),/Invalid calculation checkpoint/,field);
   h.importData(out);const next=h.complete(h.begin([a.ds],false),[a.ds]);assert.ok(+next.id.slice(4)>=42);
 });
 test('compressed projects retain datasets, observations and restorable history', async () => {
@@ -1482,8 +1510,8 @@ test('projects replace acquisition, method settings and defaults without inherit
   a.state.commitProject(a.state.prepareProject(await a.context.RV.project.unpack(saved)));
   const d=a.S.datasets[0];assert.equal(d.inst.lambda1,.71073);assert.equal(d.inst.lambda2,0);assert.equal(d.inst.ratio,0);assert.equal(d.inst.radiation,'neutron');
   assert.equal(a.state.problemFor([d]).datasets[0].lambda1,.71073);assert.equal(a.state.load('fitmode'),'global');assert.equal(a.S.phaseSel,'p2');assert.deepEqual(plain(a.S.presetDefaults),{simple_pvoigt:{GW:.2}});
-  const legacy=JSON.parse(a.state.projectJSON([]));delete legacy.fitmode;delete legacy.presetDefaults;
-  a.state.commitProject(a.state.prepareProject(legacy));assert.equal(a.state.load('fitmode'),'single');assert.deepEqual(plain(a.S.presetDefaults),{});
+  const bare=JSON.parse(a.state.projectJSON([]));bare.fitmode='single';bare.presetDefaults={};
+  a.state.commitProject(a.state.prepareProject(bare));assert.equal(a.state.load('fitmode'),'single');assert.deepEqual(plain(a.S.presetDefaults),{});
   // The bundled preset files only fill in what is missing: a value that is already there stays, whatever arrives later.
   a.state.setPresetDefault('simple_pvoigt',{GW:.2});
   a.state.setPresetDefault('simple_pvoigt',{GW:.9},true);assert.equal(a.S.presetDefaults.simple_pvoigt.GW,.2);
@@ -1491,24 +1519,41 @@ test('projects replace acquisition, method settings and defaults without inherit
   a.state.setPresetDefault('simple_pvoigt',{GW:.5});assert.equal(a.S.presetDefaults.simple_pvoigt.GW,.5,'a loaded preset still replaces one');
 });
 
-test('a saved project keeps the WPPF precision block in its own entry, not in project.json', async () => {
-  const a = model();
-  const pre = { n: 2, available: 2, s2: 1.25, Q: [1, 0.5, 0.5, 2], index: [0, 4] };
-  a.context.RV.solve = { archive: () => ({ ints: { stamp: 's', dsId: a.ds.id, phaseKey: 'p1', lambda: a.ds.inst.lambda1, det: [], refl: [], pre },
-    wy: { intsRef: true } }) };
+test('a saved project keeps the matrix of each WPPF extraction in its own entry, not in project.json', async () => {
+  const a = model(), I = extraction(a), other = extraction(a, 's2');
+  a.context.RV.solve = { archiveFingerprint: () => '', archive: (density, name) => ({ ints: name(I), cf: { I: name(other) }, wy: { I: name(I) } }) };
   const packed = await a.context.RV.project.pack();
   const zip = await a.context.JSZip.loadAsync(packed);
-  assert.ok(zip.file('solution/precision.Q.f64'), 'the matrix has its own entry');
-  assert.ok(zip.file('solution/precision.index.i32'), 'the index has its own entry');
   const doc = JSON.parse(await zip.file('project.json').async('string'));
-  assert.equal(doc.version, 4);
-  assert.deepEqual(doc.solutionState.ints.pre.Q, { path: 'solution/precision.Q.f64', length: 4 });
-  assert.deepEqual(doc.solutionState.ints.pre.index, { path: 'solution/precision.index.i32', length: 2 });
-  const back = await a.context.RV.project.unpack(packed);
+  assert.equal(doc.version, 5);
+  assert.deepEqual(Object.keys(doc.extractions), ['x1', 'x2']);
+  assert.deepEqual(doc.extractions.x1.pre, { n: 2, available: 2, s2: 1.25, Q: { path: 'extractions/x1/Q.f64', length: 4 }, index: { path: 'extractions/x1/index.i32', length: 2 } });
+  assert.equal(zip.file('extractions/x1/Q.f64')._data.uncompressedSize, 32);
+  const back = (await a.context.RV.project.unpack(packed)).solutionState;
   // Array.from: the values are rebuilt inside the vm realm, whose Array is not this realm's
-  assert.deepEqual(Array.from(back.solutionState.ints.pre.Q), [1, 0.5, 0.5, 2]);
-  assert.deepEqual(Array.from(back.solutionState.ints.pre.index), [0, 4]);
-  assert.equal(back.solutionState.ints.pre.s2, 1.25);
+  assert.deepEqual(Array.from(back.ints.pre.Q), [1, 0.5, 0.5, 2]);
+  assert.deepEqual(Array.from(back.ints.pre.index), [0, 1]);
+  assert.equal(back.ints.pre.s2, 1.25);
+  assert.equal(back.wy.I, back.ints); assert.notEqual(back.cf.I, back.ints); assert.equal(back.cf.I.stamp, 's2');
+  assert.deepEqual(Array.from(I.pre.Q), [1, 0.5, 0.5, 2], 'saving changed the extraction in memory');
+});
+
+test('a project that can be saved can be opened: both count the same sizes against the same limits', async () => {
+  const a = fitted(), h = a.context.RV.fitHistory;
+  h.complete(h.begin([a.ds], false), [a.ds]); h.solution('cf', cfRun(extraction(a)));
+  const source = read('js/rietveld/rv_project.js');
+  // RV.project with the given limits, over the same project
+  const limited = limits => { vm.runInContext(source.replace(/var LIMITS=\{[^;]+;/, m => m + 'Object.assign(LIMITS,' + JSON.stringify(limits) + ');'), a.context); return a.context.RV.project; };
+  const zip = await a.context.JSZip.loadAsync(await limited({}).pack()), files = Object.values(zip.files).filter(f => !f.dir).map(f => [f.name, f._data.uncompressedSize]);
+  const json = files.find(f => f[0] === 'project.json')[1], total = files.reduce((n, f) => n + f[1], 0);
+  // the size of project.json varies by a few bytes with the time and the numbers written in it
+  const near = { files: [files.length, 1], json: [json, 200], archive: [total, 200], decoded: [json * 4 + (total - json) * 2, 1600] };
+  for (const [name, [size, margin]] of Object.entries(near)) {
+    await assert.rejects(() => limited({ [name]: size - margin }).pack(), /could not be opened again: .*limit is.*Save it with Compact history/, name);
+    const P = limited({ [name]: size + margin });
+    await P.unpack(await P.pack());
+  }
+  limited({});
 });
 
 test('Chebyshev backgrounds recover signed slope and curvature in all three methods, with exclusions', () => {
@@ -1576,26 +1621,17 @@ test('excluded zones that are not applied are kept in projects and restore point
   const back = a.S.datasets[0];
   assert.deepEqual(plain(back.inst.exclOff), [[30, 31], [40, 41]]);
   assert.deepEqual(plain(back.inst.excl), [[20, 23]]);
-  const old = JSON.parse(a.state.projectJSON([]));
-  delete old.datasets[0].inst.exclOff;
-  a.state.commitProject(a.state.prepareProject(old));
-  assert.deepEqual(plain(a.S.datasets[0].inst.exclOff), [], 'a project of an earlier version has no zones kept aside');
 });
 
-test('anomalous dispersion enters the Rietveld structure factors, Friedel-averaged, from the instrument of the dataset', () => {
-  const a = model(), ds = a.ds;
-  a.state.setInstrument([ds],{anomalous:'Si 0 0, Na 0 0'});
-  const before = a.core.evaluate(a.state.problemFor([ds]), 0).phases[0].refl.find(r => r.inRange);
-  a.state.setInstrument([ds], { anomalous: 'si -0.3 0.4; ' });
-  assert.equal(ds.inst.anomalous, 'Si -0.3 0.4', 'the text is cleaned');
-  assert.deepEqual(plain(a.state.problemFor([ds]).datasets[0].anomalous), { SI: [-0.3, 0.4] });
-  const after = a.core.evaluate(a.state.problemFor([ds]), 0).phases[0].refl.find(r => r.h === before.h && r.k === before.k && r.l === before.l);
+test('anomalous dispersion enters the Rietveld structure factors, Friedel-averaged', () => {
+  const a = model(), job = a.state.problemFor([a.ds]);
+  job.datasets[0].anomalous = {};
+  const before = a.core.evaluate(job, 0).phases[0].refl.find(r => r.inRange);
+  job.datasets[0].anomalous = { SI: [-0.3, 0.4] };
+  const after = a.core.evaluate(job, 0).phases[0].refl.find(r => r.h === before.h && r.k === before.k && r.l === before.l);
   // Si at the origin of Pm-3m: F = f, so |F|^2 goes from f0^2 to (f0 + f')^2 + f''^2 (one Debye-Waller factor on both)
   const f0 = Math.sqrt(before.F2);
   assert.ok(Math.abs(after.F2 - ((f0 - 0.3 * Math.exp(-0.5 * (1 / before.d) ** 2 / 4)) ** 2 + (0.4 * Math.exp(-0.5 * (1 / before.d) ** 2 / 4)) ** 2)) < 1e-9 * after.F2, after.F2 + ' ' + before.F2);
-  assert.match(a.core.parseAnomalous('Fe -3.36 3.2, Q').bad[0], /Q/);
-  a.state.commitProject(a.state.prepareProject(JSON.parse(a.state.projectJSON([]))));
-  assert.equal(a.S.datasets[0].inst.anomalous, 'Si -0.3 0.4', 'saved with the project');
 });
 
 test('the area normaliser includes the SL/HL asymmetry (brute-force integral of the asymmetric peak)', () => {
@@ -1894,9 +1930,6 @@ test('restraints survive projects, undo and an atom rename', async () => {
   assert.deepEqual(plain(a.S.phases[0].restraints), { on: true, text: 'Si1 Si1 - 3/', weight: 2, sigmaD: 0.05, sigmaA: 4 });
   a.state.renameAtom(a.S.phases[0], 'Si1', 'Si9');
   assert.equal(a.S.phases[0].restraints.text, 'Si9 Si9 - 3/');
-  // an older project has none
-  delete doc.phases[0].restraints; a.state.commitProject(a.state.prepareProject(doc));
-  assert.equal(a.S.phases[0].restraints.text, ''); assert.equal(a.S.phases[0].restraints.on, true);
 });
 
 test('molecule files become bond and angle rules', () => {
@@ -2145,8 +2178,6 @@ test('used anomalous corrections survive History and projects and appear in repo
   a.state.commitProject(a.state.prepareProject(JSON.parse(a.state.projectJSON([]))));
   assert.equal(a.S.datasets[0].inst.anomalousEnabled,false);
   const saved=H.find(record.id);assert.deepEqual(plain(saved.datasets[0].stats.anomalousData),used);
-  const legacy=plain(saved);legacy.datasets.forEach(d=>{delete d.stats.anomalousData;delete d.inst.anomalousEnabled;});
-  H.withResult(legacy,()=>{const old=a.state.problemFor(a.state.selected()).datasets[0];assert.deepEqual(plain(old.anomalous),{});assert.equal(old.anomalousData.enabled,false);assert.match(a.context.RV.results.reportText(a.state.selected()),/### Anomalous scattering\nStatus: Disabled\nSource: Saved legacy input/);});
 });
 
 test('simulation uses the selected anomalous factors in every starting method and preserves the working setup',()=>{

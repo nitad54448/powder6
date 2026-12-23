@@ -33,7 +33,7 @@ RV.state = (function () {
                  Cr: [2.28976, 2.293663, 0.5], Mo: [0.7093, 0.71359, 0.5], Ag: [0.5594075, 0.563798, 0.5] };
   function defaultInst() {
     return { anode: 'Cu', lambda1: 1.540598, lambda2: 1.544426, ratio: 0.5, radiation: 'xray', pol: 'tube', monoTth: 26.6, polFrac: 0.95,
-             radiusMM:0, anomalous: '', anomalousEnabled:true, resolutionType:'tch_aniso', bkgType: 'cheb', bkgN: 6, bkgX: [], bkgPoints: [], excl: [], exclOff: [] };
+             radiusMM:0, anomalousEnabled:true, resolutionType:'tch_aniso', bkgType: 'cheb', bkgN: 6, bkgX: [], bkgPoints: [], excl: [], exclOff: [] };
   }
   // arrays of an instrument copied, so a restore point or a copy never shares them
   function instCopy(i) {
@@ -49,8 +49,6 @@ RV.state = (function () {
     var o = Object.assign(defaultInst(), i || {});
     o.resolutionType = own(C.PROFILE_PARAMS,o.resolutionType) ? o.resolutionType : 'tch_aniso';
     o.radiusMM = Number.isFinite(+o.radiusMM) && +o.radiusMM > 0 ? +o.radiusMM : 0;
-    // f' and f'' per element at this wavelength, as text ("Fe -3.36 3.20, O 0.05 0.03"); entries that do not read are dropped
-    o.anomalous = C.parseAnomalous(typeof o.anomalous === 'string' ? o.anomalous : '').text;
     o.anomalousEnabled = o.anomalousEnabled !== false;
     o.bkgType = o.bkgType === 'spline' ? 'spline' : 'cheb';
     o.bkgX = (Array.isArray(o.bkgX) ? o.bkgX : []).map(Number).filter(Number.isFinite).sort(function (a, b) { return a - b; })
@@ -1172,14 +1170,12 @@ RV.state = (function () {
   }
   // Resolve once per job; workers receive only the selected numerical corrections and their provenance.
   function anomalousFor(ds, simulatedPhases) {
-    var i=ds.inst,viewing=RV.fitHistory && RV.fitHistory.viewing(),saved=ds.stats && ds.stats.anomalousData;
-    if(viewing && saved)return cloneCalculation(saved);
-    var legacy=C.parseAnomalous(i.anomalous),enabled=i.radiation!=='neutron' && i.anomalousEnabled!==false;
+    var i=ds.inst,saved=ds.stats && ds.stats.anomalousData;
+    // A recorded fit is shown with the corrections it was calculated with, whatever the tables say now.
+    if(saved && RV.fitHistory && RV.fitHistory.viewing())return cloneCalculation(saved);
+    var enabled=i.radiation!=='neutron' && i.anomalousEnabled!==false;
     var out={enabled:enabled,wavelength:i.lambda1,energyEV:12398.419843320025/i.lambda1,source:'Chantler',interpolation:'linear in photon energy; no extrapolation',map:{}};
     if(!enabled){out.source=i.radiation==='neutron'?'Not applicable to neutrons':'Disabled';return out;}
-    // An old archived fit must not acquire corrections that were absent from its calculation.
-    if(viewing){out.enabled=Object.keys(legacy.map).length>0;out.source='Saved legacy input';out.interpolation=out.enabled?'supplied values':'none';out.map=legacy.map;return out;}
-    if(Object.keys(legacy.map).length){out.source='Legacy explicit values';out.interpolation='supplied values';out.map=legacy.map;return out;}
     var elements=[];
     var phases=simulatedPhases?S.phases.filter(function(p){return simulatedPhases.includes(p.key);}):participatingPhases(ds).filter(function(p){return p.method==='rietveld';});
     phases.forEach(function(p){p.atoms.forEach(function(at){var el=elementOf(at.type);if(el && elements.indexOf(el)<0)elements.push(el);});});
@@ -1486,7 +1482,6 @@ RV.state = (function () {
   }
 
   // ---------------------------------------------------------------- project files
-  var PROJECT = 'powder6-project', PROJECT_V1 = 'powder5-rietveld-project';
   // limits as a project writes them ('inf' / '-inf' for the open ends), read into numbers; a pair that is not lo < hi is left out
   function parseLimits(src) {
     var out = {};
@@ -1546,15 +1541,19 @@ RV.state = (function () {
   }
   function numOut(v) { return Number.isFinite(v) ? v : null; }
   function mapOut(m) { var o = {}; Object.keys(m || {}).forEach(function (k) { o[k] = typeof m[k] === 'number' ? numOut(m[k]) : m[k]; }); return o; }
+  // an extraction (solution.I of a run in History) as JSON holds it when the caller does not name it: with plain arrays
+  function plainExtraction(I) { return I.pre ? Object.assign({}, I, { pre: Object.assign({}, I.pre, { Q: Array.from(I.pre.Q), index: Array.from(I.pre.index) }) }) : I; }
+  /* opts.metadataOnly: without the observation columns; opts.noHistory: without the calculation history;
+     opts.extraction: what to write for the extraction of a structure run (its key in a project file, see rv_project.js) */
   function projectJSON(log, opts) {
     opts=opts || {};
     saveCalculation();
     var lim = {};
     Object.keys(S.limits).forEach(function (n) { lim[n] = S.limits[n].map(function (v) { return Number.isFinite(v) ? v : (v > 0 ? 'inf' : '-inf'); }); });
     return JSON.stringify({
-      format: PROJECT, version: 4, parameterUnits: {sampleSize:'um'}, program: 'Powder 6, ' + RV.version, saved: new Date().toISOString(),
+      format: RV.project.FORMAT, version: RV.project.VERSION, parameterUnits: {sampleSize:'um'}, program: 'Powder 6, ' + RV.version, saved: new Date().toISOString(),
       disabledPhases:S.disabledPhases, parameterLinks:S.parameterLinks, selection:Array.from(S.sel), focus:S.focus,
-      fitHistory:!opts.noHistory && RV.fitHistory ? RV.fitHistory.exportData(!!opts.metadataOnly) : null,
+      fitHistory:!opts.noHistory && RV.fitHistory ? RV.fitHistory.exportData(!!opts.metadataOnly, opts.extraction || plainExtraction) : null,
       calculation: S.calculation, calculationOptions: S.calculationOptions, fitmode:load('fitmode') || 'single', phaseSelection:S.phaseSel, presetDefaults:S.presetDefaults, settings: S.settings, shared: S.shared, limits: lim,
       absorption: RV.absorption && RV.absorption.exportUser ? RV.absorption.exportUser() : null,
       phases: S.phases.map(function (ph) {
@@ -1586,21 +1585,18 @@ RV.state = (function () {
       Object.keys(m).forEach(function (k) { var v = m[k]; o[k] = v == null ? NaN : (typeof v === 'number' ? v : bad(what + ' ' + k)); });
       return o;
     }
-    if (!isObj(doc) || (doc.format !== PROJECT && doc.format !== PROJECT_V1)) throw new Error('not a project of this program');
-    var v1 = doc.format === PROJECT_V1;
-    if (v1 ? (doc.version != null && doc.version !== 1) : ![2,3,4].includes(doc.version)) throw new Error('project version ' + doc.version + ' is not supported');
+    var issue = RV.project.formatIssue(doc);
+    if (issue) throw new Error(issue);
     if (!S.sgReady) throw new Error('the space-group database is not loaded, so the phases cannot be rebuilt');
-    var phaseRows=doc.phases || [],reservedKeys=new Set();
-    if(!Array.isArray(phaseRows))bad('phases');
-    phaseRows.forEach(function(p,i){
-      if(!isObj(p))bad('phase '+(i+1));
-      if(p.key!=null){if(!validPhaseKey(p.key))bad('phase '+(i+1)+': invalid phase key');if(reservedKeys.has(p.key))bad('duplicate phase key '+p.key);reservedKeys.add(p.key);}
-    });
-    var phases = phaseRows.map(function (p, i) {
+    if (!Array.isArray(doc.phases)) bad('phases');
+    if (!Array.isArray(doc.datasets)) bad('datasets');
+    var usedKeys=new Set();
+    var phases = doc.phases.map(function (p, i) {
       if (!isObj(p)) bad('phase ' + (i + 1));
+      var key=p.key;
+      if(!validPhaseKey(key))bad('phase '+(i+1)+': invalid phase key');if(usedKeys.has(key))bad('duplicate phase key '+key);usedKeys.add(key);
       var sg = resolveSG(p.number, p.hall) || resolveSG(p.symbol);
       if (!sg) bad('phase ' + (i + 1) + ': unknown space group ' + (p.symbol || p.number));
-      var key=p.key;if(key==null){var ordinal=i+1;while(reservedKeys.has('p'+ordinal))ordinal++;key='p'+ordinal;reservedKeys.add(key);}
       var ph = { key: key, color: /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : null, name: String(p.name || key), method: C.METHODS.indexOf(p.method) >= 0 ? p.method : 'rietveld',
                  sg: { number: sg.number, symbol: sg.symbol, hall: sg.hall, system: sg.system, laue: sg.laue, setting: sg.setting, uniqueAxis: sg.uniqueAxis },
                  ops: sg.ops, wyckoff: sg.wyckoff, profileType: C.PROFILE_PARAMS[p.profileType] ? p.profileType : 'simple_pvoigt', separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening),
@@ -1616,10 +1612,10 @@ RV.state = (function () {
       return ph;
     });
     var usedIds=new Set();
-    var raws = (doc.datasets || []).map(function (r, i) {
+    var raws = doc.datasets.map(function (r, i) {
       var what = 'dataset ' + (i + 1);
       if (!isObj(r)) bad(what);
-      if(r.id!=null){if(!Number.isInteger(r.id)||r.id<=0||usedIds.has(r.id))bad(what+': duplicate or invalid ID');usedIds.add(r.id);}
+      if(!Number.isSafeInteger(r.id)||r.id<=0||usedIds.has(r.id))bad(what+': duplicate or invalid ID');usedIds.add(r.id);
       var n = nums(r.tth, null, what + ': 2-theta').length;
       nums(r.y, n, what + ': intensities');
       if (r.sig != null) nums(r.sig, n, what + ': standard deviations');
@@ -1628,7 +1624,7 @@ RV.state = (function () {
         if (r.weights.some(function (w) { return w < 0; })) bad(what + ': negative weight');
       }
       if (n < 2) bad(what + ': fewer than two points');
-      return { savedId: r.id, dataKey:r.dataKey, color:/^#[0-9a-f]{6}$/i.test(r.color || '')?r.color:null, name: String(r.name || 'data'), tth: r.tth, y: r.y, sig: r.sig, weights: r.weights, inst: isObj(r.inst) ? cleanInst(r.inst) : null,
+      return { id: r.id, dataKey:r.dataKey, color:/^#[0-9a-f]{6}$/i.test(r.color || '')?r.color:null, name: String(r.name || 'data'), tth: r.tth, y: r.y, sig: r.sig, weights: r.weights, inst: isObj(r.inst) ? cleanInst(r.inst) : null,
                phases: Array.isArray(r.phases) ? r.phases.filter(function (k) { return phases.some(function (ph) { return ph.key === k; }); }) : null,
                apart: Array.isArray(r.apart) ? r.apart.filter(function (n) { return typeof n === 'string'; }) : null,
                p: numMap(r.p, what + ': values'), fit: isObj(r.fit) ? r.fit : {}, esd: numMap(r.esd, what + ': uncertainties'), stats: isObj(r.stats) ? r.stats : null,
@@ -1648,7 +1644,7 @@ RV.state = (function () {
     checkPhaseKeys(pj.phases);
     // A project replaces the start values too: nothing of the session before it survives (openProject waits for the
     // bundled preset files first, so they cannot land after this and refill what the project left empty).
-    S.nextId=1; S.anchor=null; S.presetDefaults=cloneCalculation(pj.presetDefaults || {});
+    S.anchor=null; S.presetDefaults=cloneCalculation(pj.presetDefaults || {});
     store('fitmode',pj.fitmode==='global'?'global':'single');
     S.calculation = pj.calculation; S.calculationOptions = pj.calculationOptions;
     S.settings = pj.settings; store('settings', S.settings);
@@ -1657,12 +1653,10 @@ RV.state = (function () {
     S.nextPhase = 1 + S.phases.reduce(function (m, p) { return Math.max(m, +p.key.slice(1)); }, 0);
     S.phaseSel = S.phases.some(function(p){return p.key===pj.phaseSelection;}) ? pj.phaseSelection : S.phases.length ? S.phases[0].key : null;
     S.datasets = []; S.sel.clear(); S.focus = null; S.version++;
-    // Saved ids are reserved first: a dataset saved without one (older files) is numbered after all of them, so it can
-    // no longer take the id a later dataset brings with it. Every id the document names (History records, links,
-    // solutions: highestDatasetId) is reserved too, and pj.minNextId keeps a History restore from going below the session.
-    S.nextId=1+Math.max(pj.raws.reduce(function(m,r){return Number.isInteger(r.savedId) && r.savedId>0?Math.max(m,r.savedId):m;},0),typeof pj.idCeiling==='function'?pj.idCeiling():0);
-    if(Number.isSafeInteger(pj.minNextId))S.nextId=Math.max(S.nextId,pj.minNextId);
-    S.datasets = pj.raws.map(function(r){var d=makeDataset(r);if(Number.isInteger(r.savedId) && r.savedId>0)d.id=r.savedId;return d;});
+    // A dataset keeps its id. New ones are numbered above every id the document names (its datasets, History records,
+    // links, solutions: highestDatasetId); pj.minNextId keeps a History restore from going below the session.
+    S.datasets=pj.raws.map(function(r){var d=makeDataset(r);d.id=r.id;return d;});
+    S.nextId=Math.max(1+pj.idCeiling(),pj.minNextId || 1);
     normalizeBackgrounds(backgroundType());
     S.disabledPhases=pj.disabledPhases || [];S.parameterLinks=pj.parameterLinks;
     var dropped=pruneLinks(),warnings=(pj.warnings || []).slice();
@@ -1677,15 +1671,6 @@ RV.state = (function () {
     var selection=Array.isArray(pj.selection)?pj.selection.filter(function(id){return !!byId(id);}):S.datasets.length?[S.datasets[0].id]:[];
     S.sel=new Set(selection);S.anchor=selection[0] || null;S.focus=S.sel.has(pj.focus)?pj.focus:null;
     if(RV.fitHistory)RV.fitHistory.importData(pj.fitHistory);
-    // Dataset IDs are assigned anew on import. Reconnect the complete fitted
-    // sets in active results and every saved calculation bank.
-    var ids = {};
-    pj.raws.forEach(function(r,i){if(r.savedId != null) ids[r.savedId]=S.datasets[i].id;});
-    function reconnect(st) {
-      if (!st || !st.globalSummary || !Array.isArray(st.globalSummary.datasetIds)) return;
-      st.globalSummary = Object.assign({},st.globalSummary,{datasetIds:st.globalSummary.datasetIds.map(function(id){return ids[id] == null ? null : ids[id];})});
-    }
-    S.datasets.forEach(function(d){reconnect(d.stats);Object.keys(d.calculations || {}).forEach(function(m){reconnect(d.calculations[m].stats);});});
     // The intensities of the active method live in its saved calculation; brought back as switching to it would.
     S.datasets.forEach(function(d){
       var b=d.calculations && d.calculations[S.calculation];
@@ -1756,7 +1741,7 @@ RV.history = (function () {
       return { key: p.key, color: p.color || null, name: p.name, method: p.method, sg: copy(p.sg), ops: p.ops, wyckoff: p.wyckoff, profileType: p.profileType, separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening), poDir: p.poDir.slice(),
                constraints:JSON.parse(JSON.stringify(p.constraints || [])), restraints:RV.restraintsOf(p.restraints), provenance:p.provenance || null, atoms: p.atoms.map(function (a) { return { label: a.label, type: a.type, site: a.site }; }), v: copy(p.v), fit: copy(p.fit) };
     });
-    S.disabledPhases=st.disabledPhases || [];S.parameterLinks=st.parameterLinks || [];if(RV.fitHistory)RV.fitHistory.importData(st.fitHistory);
+    S.disabledPhases=st.disabledPhases || [];S.parameterLinks=st.parameterLinks || [];if(RV.fitHistory)RV.fitHistory.undoTo(st.fitHistory);
     S.calculation = st.calculation || 'lebail'; S.calculationOptions = JSON.parse(JSON.stringify(st.calculationOptions || {}));
     if (st.calculationSettings) {
       ['weight', 'bkgN', 'nAnchors'].forEach(function (k) { S.settings[k] = st.calculationSettings[k]; });

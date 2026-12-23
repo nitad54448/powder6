@@ -20,7 +20,7 @@
       sites:[{rank:1,x:.1,y:.2,z:.3,height:100,relative:.5,mult:1,wyck:'1a',element:'Na',use:true},
         {rank:2,x:.4,y:.5,z:.6,height:200,relative:1,mult:1,wyck:'1a',element:'Na',use:false}],
       best:{bestR:.12,bestIter:9,gridSize:8,backend:'cpu',symLambda:0,weakFraction:.15,rHistory:[.7,.2]},
-      structure:null,o:{peakMerge:.9},n:2,trials:1,trialsDone:1,bestTrial:1,seconds:1,note:'Test intensities'};
+      structure:null,o:{peakMerge:.9},n:2,trials:1,trialsDone:1,bestTrial:1,failed:[],seconds:1,note:'Test intensities'};
     RV.solve.state.opts.formula='Si';RV.solve.state.opts.z='1';
     RV.fitHistory.solution('cf',RV.solve.state.cf);
     const run=RV.fitHistory.list('wppf','cf').slice(-1)[0],saved=JSON.stringify(run),model=()=>JSON.stringify({phases:S.phases.map(RV.fitHistory.phaseDoc),datasets:S.datasets.map(d=>({id:d.id,p:d.p,phases:d.phases}))});

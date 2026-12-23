@@ -85,17 +85,29 @@
     const both=RV.solve.state.wy,toasts=()=>q('#status-msg').textContent+' '+[...w.document.querySelectorAll('.toast')].map(t=>t.textContent).join(' ');
     check(both && RV.solve.wyStatus(both)==='Stopped' && /\(stopped; kept after: The Wyckoff worker crashed: boom\)/.test(toasts()),'Stop then a crash is not said in full: '+toasts().slice(-300));
     record('Stop followed by a crash: the closing message says both');
-    // a charge-flipping run that has its map but then failed is not shown as completed
+    // a charge-flipping run that has its map but was then stopped, or failed, is not shown as completed
     {
-      const I=RV.solve.state.ints || RV.fitHistory.list('wppf','wy').pop().solution.I,cf=err=>RV.fitHistory.solution('cf',{I,stamp:I.stamp,best:{bestR:.3},sites:[],trials:4,trialsDone:4,stopped:false,o:{},grid:32,err,seconds:'1'});
-      // History shows the newest run of a kind: a clean run first, then one that ended with an error
-      const cfHead=async()=>{RV.bus.emit('fitHistory');await frame();return [...w.document.querySelectorAll('#fit-history-list summary')].map(s=>s.textContent).filter(t=>/Charge flipping/.test(t)).join(' | ');};
-      check(cf(null),'The clean charge-flipping record was not made');let head=await cfHead();
-      check(/Completed/.test(head) && !/Ended with error/.test(head),'A clean charge-flipping run is not shown as completed: '+head);
-      check(cf('The charge-flipping worker crashed: boom'),'The failed charge-flipping record was not made');head=await cfHead();
-      check(/Ended with error/.test(head),'A charge-flipping run that ended with an error is not marked: '+head);
+      let flip=null;w.Worker=function(url){if(!String(url).includes('charge_flipping_worker'))return new Orig(url);return flip={jobs:[],terminate(){},postMessage(job){this.jobs.push(job);}};};
+      const starts=q('#sv-cf-trials');starts.value='1';starts.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
+      // one run up to the building of its sites, ended there by end; what History, which shows the newest run, says of it
+      const headAfter=async end=>{
+        q('#sv-cf-run').click();await frame();check(RV.solve.state.cfRun,'Charge flipping did not start: '+q('#status-msg').textContent);
+        const {gridSize,cell,symLambda,weakFraction}=flip.jobs[0];
+        flip.onmessage({data:{type:'cf-result',results:{bestR:.3,bestIter:2,rHistory:[.5,.3],gridSize,cell,symLambda,weakFraction,backend:'cpu',map:new w.Float32Array(gridSize**3)}}});await frame();
+        check(flip.jobs[1] && flip.jobs[1].type==='build-structure' && RV.solve.state.cfRun,'The sites are not being built');
+        end();await frame();check(!RV.solve.state.cfRun && !S.busy,'Charge flipping did not end');
+        return q('#fit-history-list .history-run').textContent;};
+      let text=await headAfter(()=>flip.onmessage({data:{type:'cf-structure',results:{sites:[],symmetryCorrelation:.9,hand:1,rawPeakCount:0}}}));
+      check(/Charge flipping.*Completed/.test(text) && !/Ended with error|Stopped before/.test(text),'A clean charge-flipping run is not shown as completed: '+text.slice(0,300));
+      text=await headAfter(()=>flip.onerror({message:'boom'}));
+      check(/Charge flipping.*Ended with error/.test(text) && /The charge-flipping worker crashed: boom\./.test(text),'A charge-flipping run that ended with an error is not marked: '+text.slice(0,300));
+      text=await headAfter(()=>RV.solve.stop());
+      check(/Charge flipping.*Stopped/.test(text) && !/Completed|Ended with error/.test(text) && /Stopped before the sites were found\./.test(text),'A charge-flipping run stopped while its sites were built is not marked: '+text.slice(0,300));
+      // its card shows the residuals and the message of the WPPF fit, and says that they are not its own
+      check(/WPPF fit Rp.*WPPF fit Rwp.*WPPF fit result/.test(q('#fit-history-list .history-run thead').textContent) && /WPPF fit Rp/.test(q('#fit-history-list .history-run summary').textContent),'The card of a charge-flipping run shows the results of its WPPF fit as its own: '+q('#fit-history-list .history-run thead').textContent);
+      w.Worker=Orig;
     }
-    record('A charge-flipping run that ended with an error has its own status in History');
+    record('A charge-flipping run stopped or failed after its map has its own status in History, with the reason');
 
     // Delete asks first; Cancel keeps the run, OK removes it and Ctrl+Z brings it back
     q('#tab-history').click();await frame();q('[data-history-method="wppf"]').click();await frame();

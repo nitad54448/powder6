@@ -1,6 +1,6 @@
 # Powder 6
 
-Version **2.49.4**, 12 November 2026. See [corrections](CHANGELOG.md).
+Version **3.0.0**, 23 December 2026. See [corrections](CHANGELOG.md).
 
 Refine powder diffraction patterns in the browser. Several phases and several patterns in one session, each phase by **Rietveld**, **Le Bail** or **WPPF**, fitted individually or in one global fit, with **structure solution** from the extracted intensities. Everything runs locally; nothing is uploaded.
 
@@ -22,7 +22,7 @@ Full documentation: [`Powder6_documentation.html`](Powder6_documentation.html): 
 - Results as text, CIF, pdCIF, SHELX HKLF 4 and a PDF report (a phase with atoms can be saved as a CIF from its own group in Datasets); command line, edit undo, and persistent calculation History with Set/Keep.
 - Structure → Space group has **Test** for systematic absences of the extracted powder intensities and **ADDSYM** for symmetry of an atomic model. Find higher symmetry… calls the public, locally bundled Moyo 0.21.0 WebAssembly API in a worker. **Subgroups…** lists the maximal translationengleiche and klassengleiche subgroups of the phase's space group and opens Convert… with the one chosen. The starting model, a dataset’s Rietveld model, or after a Le Bail or WPPF fit the dataset’s refined cell with its atoms can be selected. See [atomic-model symmetry](#atomic-model-symmetry) and the [bundled Moyo code](#bundled-moyo-code).
 - Phases → Convert… carries a phase to another space group or setting (subgroups split sites, supergroups merge them when the structure has the symmetry); cell, positions and every dataset are transformed.
-- Compressed `.project` files (`.archive` and the `.powder6` files of earlier versions open too), and overview/focused inspection for large series.
+- Compressed `.project` files, and overview/focused inspection for large series.
 
 ## Run it
 
@@ -49,7 +49,7 @@ All calculations run locally. A Web Worker keeps the interface responsive; it ca
 
 The Wyckoff closing quench is controlled by the CPU but still evaluates trial structures on the GPU. The subsequent coordinate refinement runs on the CPU. CPU activity and changing GPU utilisation are therefore expected, including after the generation counter ends. GPU/CPU fitness agreement checks the calculation, not whether the proposed crystal structure is correct; inspect geometry, uncertainties and the final fit too.
 
-Charge flipping preserves real density when starting centric reflections and updating weak Friedel pairs. Site limits apply after symmetry reduction. Formula naming uses integrated peak charge, with peak height as a fallback for older saved results; inspect the assigned elements. Parameter edits invalidate the extracted intensities before another search can start.
+Charge flipping preserves real density when starting centric reflections and updating weak Friedel pairs. Site limits apply after symmetry reduction. Formula naming uses integrated peak charge, or peak height when no peak has a positive charge; inspect the assigned elements. Parameter edits invalidate the extracted intensities before another search can start.
 
 **Seed** (Wyckoff search and charge flipping) is the one 32-bit number every random start of a run is drawn from: the initial coordinates, the restarts, the replica exchanges and the per-chain seeds of the kernel. Leave it blank for a new seed each run; the Log and History record the one used, and typing it back repeats the run exactly from the same extracted intensities and settings. See [Seed and repeatability](Powder6_documentation.html#s-wy-gpu).
 
@@ -79,7 +79,7 @@ Supporting files loaded locally. Without them the program still starts, but lose
 | `absorption.json` | automatic elemental attenuation estimates are unavailable; restore the file beside index.html and reload |
 | `scatters/anomalous_chantler.json` | enabled anomalous scattering cannot be calculated; restore the file or disable the correction for comparison |
 
-Profile fitting corrections in 2.45.1 include cross-dataset link derivatives, integrated-intensity covariance, joint extraction after global fits, independent doublet positions and radiation weights, reflection coverage and HKL identity, strain validity and constrained convergence. Refit older calculations before comparing residuals or using their intensity uncertainties: corrected doublet profiles and newly included peak tails can change fitted values. Existing files and retained historical results remain readable. See [corrections](CHANGELOG.md).
+Profile fitting corrections in 2.45.1 include cross-dataset link derivatives, integrated-intensity covariance, joint extraction after global fits, independent doublet positions and radiation weights, reflection coverage and HKL identity, strain validity and constrained convergence. Refit older calculations before comparing residuals or using their intensity uncertainties: corrected doublet profiles and newly included peak tails can change fitted values. See [corrections](CHANGELOG.md).
 
 Phase and dataset lists separate inspection from editing: click a name to inspect it, or Edit to change its name and colour. Dataset checkboxes control inclusion in plots and fitting.
 
@@ -149,11 +149,15 @@ Each method's results show one completed run, with a selector for previous runs.
 - **Set** restores the run's model, dataset values, refinement flags, settings and saved results into the working setup, including fixed external parameter sources. It does not launch a fit or mark the run as kept. Global fits restore their whole set.
 - **Keep** protects the stored run from automatic pruning and includes it in compact project saves. It does not change the working model or select a calculation as the starting point. Kept runs show **★ Kept** in selectors and a badge on the History card; **Unkeep** removes this protection. Explicit deletion remains available when the run is not current.
 
-Set and Keep are independent: use both to restore a run and retain it for later. Automatic pruning uses a configurable 100 MB budget and 20 recent unkept records per method, with separate quotas of the same size for charge-flipping and Wyckoff results, so structure searches never push out fits; each method's current result is also protected while current. Delete asks for confirmation (Ctrl+Z undoes it). History shows every detail of the chosen run and can be saved as JSON (with observations) or as a text report; it is read back only as part of a project. Undo keeps 40 recent editing states in memory and shares observation/result arrays.
+Set and Keep are independent: use both to restore a run and retain it for later. Automatic pruning keeps the 20 most recent unkept fits of each method, within 100 MB for all fits (both can be changed in Settings). Charge-flipping runs and Wyckoff runs each have their own quota of the same size, so structure searches never push out fits; each method's current result is also protected while current. Delete asks for confirmation (Ctrl+Z undoes it). History shows every detail of the chosen run and can be saved as JSON (with observations) or as a text report; it is read back only as part of a project. Undo keeps 40 recent editing states in memory and shares observation/result arrays; it does not delete the charge-flipping and Wyckoff runs, or the kept fits, made since the undone edit.
 
-Project format 4 uses a compressed archive saved as `.project`; `.archive`, `.powder6` (versions before 2.8), format 3 and any zip holding `project.json` are opened. Observation columns and the WPPF precision block are binary 64-bit values, each stored once in its own entry, with JSON model and history metadata; a structure solution refers to its extraction instead of carrying a second copy of it. Full saves include retained history; compact saves include current results and kept records. CF sites and candidates are retained; density grids are optional. The completed save reports its compressed size.
+Projects are compressed archives saved as `.project`; a file named `.archive` and any zip holding `project.json` open too. Observation columns and the precision matrix of each WPPF extraction are binary entries, with JSON model and history metadata; each extraction is stored once, and the structure solutions made from it refer to it. The limits on the size of a project are checked when it is saved, so a saved project can be opened again.
 
-Reading a project (File → Read project) replaces the previous session’s datasets, instrument parameters (including both wavelengths and their ratio), model, saved method states, numerical options, profile defaults and structure-search settings, and clears every restore point: the project is read as it was saved and cannot be undone. The active method’s intensities, remembered parameter values and a hand-loaded absorption table come back with it. Old extraction and display caches are cleared. Fields absent from older projects use clean defaults rather than values from the previous session.
+Only project format 5 is read, the format of version 3.0.0 and later. A project saved by an earlier version is refused with a message and is not changed: open it with version 2.51.1 (commit `9b195a2` of this repository). Version 2.51.1 does not check what a project file holds as strictly, and a file made to do harm can run a script in its page, so open only projects that you trust with it.
+
+Full saves include retained history; compact saves include current results and kept records. CF sites and candidates are retained; density grids are optional. The completed save reports its compressed size.
+
+Reading a project (File → Read project) replaces the previous session’s datasets, instrument parameters (including both wavelengths and their ratio), model, saved method states, numerical options, profile defaults and structure-search settings, and clears every restore point: the project is read as it was saved and cannot be undone. The active method’s intensities, remembered parameter values and a hand-loaded absorption table come back with it. Old extraction and display caches are cleared. A value that the project does not hold takes its default, never the value of the previous session.
 
 ## Licensing
 

@@ -52,13 +52,13 @@ RV.results = (function () {
   function globalHTML(list) {
     var groups = globalSummaries(list);
     if (!groups.length) return list.some(function(d){return d.stats && d.stats.global;}) ?
-      '<p class="hint">Overall global residual unavailable: refit the complete set together. A member may have changed, been removed or been fitted again; older saved fits do not contain overall residual sums.</p>' : '';
+      '<p class="hint">Overall global residual unavailable: refit the complete set together. A member may have changed, been removed or been fitted again.</p>' : '';
     return groups.map(function(item){
       var g=item.stats;
       return '<section class="global-agreement"><h3>Overall global fit · ' + g.datasetIds.length + ' datasets</h3>' +
         '<div class="global-metrics"><span>R<sub>wp</sub> <b>' + pct(g.Rwp) + '%</b></span><span>R<sub>p</sub> <b>' + pct(g.Rp) + '%</b></span><span>R<sub>exp</sub> <b>' + pct(g.Rexp) + '%</b></span>' +
         '<span>Reduced χ² <b>' + ui.fmt(g.chi2red,4) + '</b></span><span>GOF <b>' + ui.fmt(g.GOF,4) + '</b></span></div>' +
-        '<p class="hint">Complete fitted set: ' + esc(item.names.join(', ')) + '. ' + g.n + ' points; ' + g.nVar + ' refined parameters (shared parameters counted once); ' + g.nInt + ' free intensities; ' + g.dof + ' degrees of freedom.</p>' +
+        '<p class="hint">Complete fitted set: ' + esc(item.names.join(', ') + '. ' + g.n + ' points; ' + g.nVar + ' refined parameters (shared parameters counted once); ' + g.nInt + ' free intensities; ' + g.dof + ' degrees of freedom.') + '</p>' +
         '<p class="hint">Rwp is calculated from the combined weighted residual sums, not the average of dataset percentages. GOF = √(reduced χ²). ' + esc(g.algorithm + ', ' + g.iter + ' iterations, ' + g.msg) + '.</p></section>';
     }).join('');
   }
@@ -139,7 +139,7 @@ RV.results = (function () {
           }).join('') + '</tbody></table></div>' + (refl.length > MAX_ROWS ? '<p class="hint">The first ' + MAX_ROWS + ' are shown; Save results includes them all.</p>' : '') : '<p class="hint">' + esc(ds.calcErr || 'No reflection in the fitted range.') + '</p>') +
         (rv ? '<p class="hint">I obs is the observed intensity shared out among the reflections in proportion to the calculated ones (Rietveld), the basis of R<sub>Bragg</sub>.</p>'
             : '<p class="hint">I is the integrated Kα1 intensity of the reflection (the convention of the Rietveld model: I = S·m·Lp·P·|F|²). ' +
-              (ph.method === 'wppf' ? 'σ(I) ' + (marginal ? 'from the last fit, with the refined cell, profile and background integrated out. Errors of bound or exactly coincident intensities are conditional. ' : fresh ? 'conditional: joint covariance was unavailable, or the intensity is bounded or exactly coincident. ' : 'conditional on the current values (fit for the full uncertainties; legacy tables without HKL identities cannot safely supply saved errors). ') + '“at 0”: held at zero by the non-negativity. '
+              (ph.method === 'wppf' ? 'σ(I) ' + (marginal ? 'from the last fit, with the refined cell, profile and background integrated out. Errors of bound or exactly coincident intensities are conditional. ' : fresh ? 'conditional: joint covariance was unavailable, or the intensity is bounded or exactly coincident. ' : 'conditional on the current values (fit for the full uncertainties). ') + '“at 0”: held at zero by the non-negativity. '
                                     : 'σ(I) propagates the counting statistics through the partition. ') +
               '“overlap”: exactly coincident with another reflection; only their sum is determined.</p>');
     return { title: title, html: html, n: refl.length };
@@ -163,7 +163,7 @@ RV.results = (function () {
       list.map(function (d) {
         var s = statsOf(d);
         if (!s) return '<tr><td>' + esc(d.name) + '</td><td colspan="7" class="hint">' + esc(d.calcErr || 'no calculated pattern') + '</td></tr>';
-        return '<tr><td>' + esc(d.name) + '</td><td>' + s.n + '</td><td>' + (s.fitted ? s.nVar : '—') + '</td><td>' + pct(s.Rp) + '</td><td>' + pct(s.Rwp) + '</td><td>' + pct(s.Rexp) + '</td>' +
+        return '<tr><td>' + esc(d.name) + '</td><td>' + esc(s.n) + '</td><td>' + (s.fitted ? esc(s.nVar) : '—') + '</td><td>' + pct(s.Rp) + '</td><td>' + pct(s.Rwp) + '</td><td>' + pct(s.Rexp) + '</td>' +
           '<td>' + ui.fmt(s.fitted ? s.chi2red : s.gof, 4) + '</td><td>' + (s.fitted ? esc((s.effectiveAlgorithm || 'lm') + (s.pt ? ' (PT: ' + (s.pt.backend || 'cpu') + ')' : '') + ', ' + (s.global ? 'global, ' : '') + s.iter + ' it, ' + s.msg) + (s.pt && s.pt.fallbackReason ? '<span class="why" title="'+esc(s.pt.fallbackReason)+'"> · CPU fallback</span>' : '') : '<span class="why">'+(s.fitError ? 'Last fit failed: '+esc(s.fitError)+'. ' : '')+'Current values, not fitted</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div></section>';
     list.forEach(function(d){var warnings=d.stats && d.stats.fitWarnings || [];if(warnings.length)h+='<section class="block"><h2>'+esc(d.name)+' · Fit diagnostics</h2>'+warnings.map(function(w){return '<p class="why">'+esc(w)+'</p>';}).join('')+'</section>';});
@@ -188,7 +188,7 @@ RV.results = (function () {
     list.forEach(function (d) { S.phases.forEach(function (p) { if (St.hasPhase(d, p)) pairs.push({ d: d, p: p }); }); });
     if (ph && !pairs.length) {
       var none = '<p class="hint">' + esc(ph.name) + ' is in none of the selected datasets' +
-        (St.holdersOf(ph).length ? ' (it is in ' + St.holdersOf(ph).map(function (d) { return d.name; }).join(', ') + ')' : '') + ': select one that holds it, or assign ' + esc(ph.name) + ' to it in Datasets.</p>';
+        (St.holdersOf(ph).length ? ' (it is in ' + esc(St.holdersOf(ph).map(function (d) { return d.name; }).join(', ')) + ')' : '') + ': select one that holds it, or assign ' + esc(ph.name) + ' to it in Datasets.</p>';
       parts.atoms = parts.refl = none; parts.titles.atoms = 'Atoms of ' + ph.name; parts.titles.refl = parts.titles.refl + ' of ' + ph.name;
     } else if (!ph) { parts.atoms = parts.refl = '<p class="hint">No phase yet.</p>'; }
     else {

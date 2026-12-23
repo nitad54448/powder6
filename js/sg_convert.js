@@ -378,14 +378,11 @@
     return worst;
   }
 
-  // Pinned, locally hosted Moyo 0.21.0 (MIT). No structure data leaves the browser.
-  var wasmModule=null,wasmLoading=null;
-  async function loadWasm(){
-    if(!wasmLoading)wasmLoading=import('../lib/moyo/moyo_wasm.js').then(async function(m){await m.default();wasmModule=m;return m;}).catch(function(e){wasmLoading=null;throw e;});
-    return wasmLoading;
-  }
-  // an initialised Moyo module from elsewhere (Node, where the page's import path does not apply)
-  function useWasm(m){wasmModule=m;wasmLoading=Promise.resolve(m);}
+  // Pinned, locally hosted Moyo 0.21.0 (MIT). No structure data leaves the browser. The page runs it in a worker only
+  // (symmetryJob): its script policy does not let it compile WebAssembly.
+  var wasmModule=null;
+  // an initialised Moyo module for findSymmetryWasm, which runs the engine in the thread that calls it (the tests)
+  function useWasm(m){wasmModule=m;}
   /* The cell handed to the engine. Atoms of one type whose occupancies agree within opts.occTol are one species. Atoms of
      different species on one point (a mixed site) become one point of their combined species: the engine accepts one
      atom per point. Two atoms of the same species on one point stay two, and the engine refuses them. */
@@ -480,7 +477,7 @@
     return job;
   }
 
-  var api = { loadWasm:loadWasm, useWasm:useWasm, findSymmetryWasm:findSymmetryWasm, symmetryJob:symmetryJob, speciesKeys:speciesKeys, OCC_TOL:OCC_TOL, det3: det3, opXyz: opXyz, inv3: inv3, metric: metric, cellFromMetric: cellFromMetric, transformCell: transformCell, parseBasis: parseBasis, parseShift: parseShift,
+  var api = { useWasm:useWasm, findSymmetryWasm:findSymmetryWasm, symmetryJob:symmetryJob, speciesKeys:speciesKeys, OCC_TOL:OCC_TOL, det3: det3, opXyz: opXyz, inv3: inv3, metric: metric, cellFromMetric: cellFromMetric, transformCell: transformCell, parseBasis: parseBasis, parseShift: parseShift,
               formatBasis: formatBasis, formatShift: formatShift, isIdentity: isIdentity, opToNew: opToNew, opToOld: opToOld, relation: relation,
               findTransforms: findTransforms, metricMisfit: metricMisfit, convertStructure: convertStructure, derive: derive, hklToNew: hklToNew, IDENTITY: I3.slice() };
   root.SGConvert = api;

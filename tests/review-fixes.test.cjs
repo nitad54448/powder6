@@ -57,3 +57,14 @@ test('startup dependency check allows missing compression but still diagnoses re
   context.document={createElement:()=>({setAttribute(){}}),body:{prepend(){}}};delete context.RVCore;
   assert.throws(()=>vm.runInContext(prefix,context),/missing modules RVCore/);
 });
+
+test('the README, the documentation and the changelog name the version of the program',()=>{
+  const read=file=>fs.readFileSync(file,'utf8'),[,version,day,month,year]=/^RV\.version = '(\d+\.\d+\.\d+) \((\d+) ([a-z]{3}) (\d{4})\)';/m.exec(read('js/rietveld/rv_ui.js'));
+  const NAMES=['January','February','March','April','May','June','July','August','September','October','November','December'],date=day+' '+NAMES.find(n=>n.toLowerCase().startsWith(month))+' '+year;
+  const help=read('Powder6_documentation.html');
+  assert.equal(/^Version \*\*(.+)\*\*, (.+?)\./m.exec(read('README.md')).slice(1).join(' '),version+' '+date);
+  assert.equal(/^## (\S+) - (.+?)\r?$/m.exec(read('CHANGELOG.md')).slice(1).join(' '),version+' '+date);
+  assert.equal(/<p class="ver">Version (\S+) · (.+?)<\/p>/.exec(help).slice(1).join(' '),version+' '+date);
+  assert.equal(/<h2>Recent changes<\/h2><p>Version (\S+) /.exec(help)[1],version);
+  assert.equal(/<p>Version (\S+), (.+?)\. The complete version history/.exec(help).slice(1).join(' '),version+' '+date);
+});

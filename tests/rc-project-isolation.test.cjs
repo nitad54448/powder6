@@ -33,9 +33,13 @@ test('project preparation rejects duplicate and unsafe phase identities without 
   doc.phases[1]={...clone(doc.phases[0]),name:'duplicate'};assert.throws(()=>St.prepareProject(doc),/duplicate phase key p1/i);assert.equal(S.phases.length,2);
   for(const key of ['p9007199254740992','p1e10','p0']){doc.phases[1].key=key;assert.throws(()=>St.prepareProject(doc),/invalid phase key/i);}
 });
-test('project preparation reserves explicit phase keys before assigning missing legacy keys',()=>{
-  const {St,phase}=app();St.addPhase(phase('one'));St.addPhase(phase('two'));const doc=JSON.parse(St.projectJSON([]));doc.phases.reverse();delete doc.phases[0].key;
-  const prepared=St.prepareProject(doc);assert.deepEqual(Array.from(prepared.phases,p=>p.key),['p2','p1']);St.commitProject(prepared);assert.equal(phase('next').key,'p3');
+test('project preparation refuses a phase or a dataset without its identity, and keeps the identities of the others',()=>{
+  const {St,S,phase}=app();St.addPhase(phase('one'));St.addPhase(phase('two'));S.datasets.push(St.makeDataset({name:'pattern',tth:[10,20],y:[1,2]}));
+  const doc=JSON.parse(St.projectJSON([]));doc.phases.reverse();
+  const prepared=St.prepareProject(clone(doc));assert.deepEqual(Array.from(prepared.phases,p=>p.key),['p2','p1']);St.commitProject(prepared);assert.equal(phase('next').key,'p3');
+  const noKey=clone(doc);delete noKey.phases[0].key;assert.throws(()=>St.prepareProject(noKey),/phase 1: invalid phase key/);
+  const noId=clone(doc);delete noId.datasets[0].id;assert.throws(()=>St.prepareProject(noId),/dataset 1: duplicate or invalid ID/);
+  for(const list of ['phases','datasets']){const none=clone(doc);delete none[list];assert.throws(()=>St.prepareProject(none),new RegExp('invalid project: '+list));}
 });
 test('commit rejects duplicate identities independently, and safe allocator handles an exhausted counter',()=>{
   const {St,S,phase}=app();St.addPhase(phase('one'));const doc=JSON.parse(St.projectJSON([])),prepared=St.prepareProject(doc);prepared.phases.push(prepared.phases[0]);

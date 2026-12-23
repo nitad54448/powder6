@@ -63,9 +63,9 @@
     const charged={I:R.I,sites:[Object.assign(site(1,.2,.2,.2,10),{mult:1,wyck:'1a',charge:2,chargeRel:.2}),Object.assign(site(2,.3,.25,.2,5),{mult:1,wyck:'1a',charge:10,chargeRel:1})]};
     RV.solve.assignCf(charged,'PbS',1);
     check(charged.sites[1].element==='Pb' && charged.sites[0].element==='S','Elements were assigned by height instead of integrated charge');
-    delete charged.sites[0].charge;delete charged.sites[1].charge;RV.solve.assignCf(charged,'PbS',1);
-    check(charged.sites[0].element==='Pb','Legacy sites without charge lost their height fallback');
-    record('CF element assignment uses integrated charge, with a height fallback for legacy results');
+    charged.sites.forEach(s=>{s.charge=0;});RV.solve.assignCf(charged,'PbS',1);
+    check(charged.sites[0].element==='Pb','Elements were not assigned by height when no integral is positive');
+    record('CF element assignment uses integrated charge, and the heights when no integral is positive');
 
     // 4. Wyckoff Stop: the best structure is refined, with a warning to wait
     const Orig=w.Worker;let fake=null;
@@ -106,8 +106,8 @@
     check(fake.sent.includes('cancel-wyckoff') && /please wait/i.test(q('#status-msg').textContent) && /refining the best structure/.test(prog()) && /please wait/.test(q('#busy-label').textContent),'Stop did not ask the user to wait: '+q('#status-msg').textContent+' | '+prog()+' | '+q('#busy-label').textContent);
     fake.onmessage({data:{type:'wy-refining',z:2}});await frame();
     check(/Refining the best structure \(Z = 2\)/.test(prog()) && /Refining the best structure \(Z = 2\)… please wait/.test(q('#busy-label').textContent),'Refining progress not shown');
-    fake.onmessage({data:{type:'wy-structure',results:{sites:[{element:'SI',wyckoff:'2i',multiplicity:2,x:.11,y:.2,z:.3}],refinement:{R:.07},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.07},sites:[{element:'SI',wyckoff:'2i',multiplicity:2,x:.11,y:.2,z:.3}]}]}}});await frame();w.Worker=Orig;
-    const wy=RV.solve.state.wy;check(wy && wy.sols[0].refinement.R===.07 && wy.stopped && !S.busy,'Refined stopped result not kept');
+    fake.onmessage({data:{type:'wy-structure',results:{stopped:true,zStopped:{skipped:[],cut:[2]},solutions:[{z:2,assignment:'SI 2i',refinement:{R:.07},stopped:true,screenedOnly:false,sites:[{element:'SI',wyckoff:'2i',multiplicity:2,x:.11,y:.2,z:.3}]}]}}});await frame();w.Worker=Orig;
+    const wy=RV.solve.state.wy;check(wy && wy.sols[0].refinement.R===.07 && RV.solve.wyStop(wy).stopped && RV.solve.wyStopSummary(wy)==='yes (cut short: Z = 2)' && !S.busy,'Refined stopped result not kept');
     record('Stopping the Wyckoff search refines the best structure and tells the user to wait');
 
     // 4b. A stopped search's assignments that only had the screening are marked and ranked after the fully searched ones
@@ -116,55 +116,29 @@
       w.Worker=function(url){if(!String(url).includes('wyckoff_worker'))return new Orig(url);fake={sent:[],terminate(){},postMessage(job){this.sent.push(job.type);}};return fake;};
       q('#sv-wy-run').click();await frame();check(RV.solve.state.wyRun,'Wyckoff run did not start: '+q('#sv-wy-run').title);
       fake.onmessage({data:{type:'wy-structure',results}});await frame();w.Worker=Orig;return RV.solve.state.wy;};
-    let wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},screenedOnly:true,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
+    // a solution as the worker sends it: z, assignment, R and what a stop did to it
+    const sol=(z,R,more)=>({z,assignment:Array(z/2).fill('SI 2i').join(', '),refinement:{R},stopped:false,screenedOnly:false,sites:Array(z/2).fill(wySite[0]),...more});
+    let wr=await runFake({stopped:true,zStopped:{skipped:[],cut:[2]},solutions:[sol(2,.05,{stopped:true,screenedOnly:true}),sol(4,.09)]});
     check(wr.sols[0].z===4 && !wr.sols[0].screenedOnly && wr.sols[1].screenedOnly && wr.pick===0,'A screened-only solution was ranked before the fully searched one: '+JSON.stringify(wr.sols.map(s=>[s.z,!!s.screenedOnly])));
     const tag=[...q('#sv-wy-sol').querySelectorAll('tbody tr')][1].querySelector('.sub');
     check(tag && tag.textContent==='not fully searched' && /stopped before this assignment was fully searched/.test(tag.title) && !q('#sv-wy-sol dl').textContent.includes('Not fully searched'),'The screened-only row is not marked: '+q('#sv-wy-sol').textContent.slice(0,200));
     const radio=q('[data-wypick="1"]');radio.checked=true;radio.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
     check(/Not fully searched: the search was stopped/.test(q('#sv-wy-sol dl').textContent) && /not fully searched/.test(q('#sv-wy-sum').textContent),'Picking the screened-only solution does not warn: '+q('#sv-wy-sol dl').textContent);
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,wyckoffResult:{assignment:'SI 2i',candidates:[{assignment:'SI 2i',screenedOnly:true}]}});
-    check(wr.sols.length===1 && wr.sols[0].screenedOnly && /not fully searched/.test(q('#sv-wy-sol').textContent),'A screened-only winner marked only on its shortlist is not shown as such');
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},sites:wySite.concat(wySite)}]});
-    check(wr.sols[0].z===2 && !/not fully searched/i.test(q('#sv-wy-sol').textContent),'A result without the field is not shown as before');
+    wr=await runFake({stopped:false,zStopped:{skipped:[],cut:[]},solutions:[sol(2,.05),sol(4,.09)]});
+    check(wr.sols[0].z===2 && !/not fully searched/i.test(q('#sv-wy-sol').textContent),'A complete search is shown as not fully searched');
     record('Assignments of a stopped Wyckoff search that were only screened are marked and listed after the fully searched ones');
     // a run over Z = 2, 4, 6 stopped during the search for Z = 4 (Z = 6 never started): Z = 2 ran to its end, and the
     // panel and the report say which values of Z the stop cut short or left out
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true,zStopped:{skipped:[6],cut:[4]},solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},stopped:false,sites:wySite},{z:4,assignment:'SI 2i, SI 2i',refinement:{R:.09},stopped:true,sites:wySite.concat(wySite)}]});
+    wr=await runFake({stopped:true,zStopped:{skipped:[6],cut:[4]},solutions:[sol(2,.05),sol(4,.09,{stopped:true})]});
     const panel=()=>q('#sv-wy-sol').textContent,reportText=()=>RV.solve.report('wy').lines.join('\n');
     check(wr.sols[0].z===2 && /search for this Z ran to its end; not searched: Z = 6; cut short: Z = 4\./.test(panel()) && !/did not run to its end/.test(panel()),'A complete Z of a stopped run is called cut short: '+panel().slice(0,300));
     check(/Z = 2, .*\(stopped: the search for this Z ran to its end; not searched: Z = 6; cut short: Z = 4\)/.test(reportText()),'The report does not follow the chosen solution: '+reportText().slice(0,600));
     const pick4=q('[data-wypick="1"]');pick4.checked=true;pick4.dispatchEvent(new w.Event('change',{bubbles:true}));await frame();
     check(/did not run to its end/.test(panel()) && /Z = 4, .*\(stopped early: the search for this Z did not run to its end/.test(reportText()),'The Z whose search was cut short is not called so: '+panel().slice(0,300));
-    // a run that was not stopped says nothing, whatever a solution of an older run carries
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:false,zStopped:{skipped:[],cut:[]},solutions:[{z:2,assignment:'SI 2i',refinement:{R:.05},stopped:false,sites:wySite}]});
+    // a run that was not stopped says nothing
+    wr=await runFake({stopped:false,zStopped:{skipped:[],cut:[]},solutions:[sol(2,.05)]});
     check(!/Stopped/.test(panel()) && !/stopped/.test(reportText()),'A complete run is called stopped: '+panel().slice(0,300));
-    // the single-solution form of a result (no solutions list) has only the run's flag
-    wr=await runFake({sites:wySite,refinement:{R:.05},z:2,stopped:true});
-    check(/did not run to its end/.test(panel()),'A stopped result in the single-solution form is not called cut short: '+panel().slice(0,300));
     record('A stopped Wyckoff run says which Z had its search cut short');
-    // results saved before 2.50.4 (no zStopped): what Stop did is re-derived where the result shows it, and said to be
-    // unknown where it does not, never guessed
-    {
-      const ws=r=>RV.solve.wyStop({results:r}),plan=[2,4,6].map(Z=>({Z})),sol=(z,stopped)=>({z,stopped,sites:wySite});
-      let st=ws({stopped:true,zPlan:plan,zFailures:[{Z:4,why:'no legal structure'}],solutions:[sol(2,false),sol(6,false)]});
-      check(st.stopped && !st.known && /does not record which values of Z the stop affected/.test(RV.solve.stopNote(sol(2,false),{results:{stopped:true,zPlan:plan,zFailures:[{Z:4,why:'x'}],solutions:[sol(2,false),sol(6,false)]}})),'An old run whose stop shows nowhere is not said to be unknown: '+JSON.stringify(st));
-      st=ws({stopped:false,zPlan:plan.slice(0,2),solutions:[sol(2,false),sol(4,true)]});
-      check(st.stopped && st.known && st.cut.join()==='4' && !st.skipped.length,'An old run with a cut Z behind a complete one is not stopped: '+JSON.stringify(st));
-      // a value of Z an old stopped run never reached is not named: an old result cannot tell Stop from a hard error
-      st=ws({stopped:true,zPlan:plan,solutions:[sol(2,false),sol(4,false)]});
-      check(st.stopped && !st.known && !st.skipped.length && !st.cut.length,'An old result names values of Z it cannot attribute: '+JSON.stringify(st));
-      st=ws({stopped:false,zPlan:plan,solutions:[sol(2,false)]});
-      check(!st.stopped,'An old complete run is called stopped');
-      st=ws({stopped:true,zPlan:plan,zStopped:{skipped:[],cut:[]},solutions:[sol(2,false)]});
-      check(!st.stopped,'zStopped is not what decides a run from 2.50.4 on');
-      // a result kept before 2.51.0 was always marked stopped: its reason says whether Stop was pressed
-      check(!RV.solve.wyStop({stopped:true,salvaged:'The Wyckoff worker crashed: x',results:{stopped:true,salvaged:'The Wyckoff worker crashed: x'}}).stopped,'An old result kept after a crash counts as stopped');
-      check(RV.solve.wyStop({stopped:true,salvaged:'Stopped before the search returned its final result.',results:{stopped:true,salvaged:'Stopped before the search returned its final result.'}}).stopped,'An old result kept after a second Stop does not count as stopped');
-      // a hard error at Z = 4 also ends the loop: Z = 6 after it is not blamed on Stop
-      st=ws({stopped:true,zPlan:plan,zFailures:[{Z:4,why:'device lost'}],solutions:[sol(2,false)]});
-      check(st.stopped && !st.known && !st.skipped.length,'A value of Z after a failure is blamed on Stop: '+JSON.stringify(st));
-    }
-    record('What Stop did to a Wyckoff result is decided in one place, also for older results');
     // the worker searched and rejected everything: the live best it showed on the way is not kept as a result
     w.Worker=function(url){if(!String(url).includes('wyckoff_worker'))return new Orig(url);fake={sent:[],terminate(){},postMessage(job){this.sent.push(job.type);}};return fake;};
     q('#sv-wy-run').click();await frame();check(RV.solve.state.wyRun,'Wyckoff run did not start');
@@ -243,9 +217,8 @@
     check(ph.sg.hall===hallOf(chip) && ph2.sg.number===2,'The chosen group was not set on the tested phase: '+ph.sg.symbol+' / '+ph2.sg.symbol);
     RV.solve.restoreArchive(saved);await frame();
     check(sv.sgt && sv.sgt.phaseKey===ph.key,'Restoring a project lost the phase of the test');
-    const legacy=JSON.parse(JSON.stringify(saved));delete legacy.sgt.phaseKey;RV.solve.restoreArchive(legacy);await frame();
     q('[data-svph="'+ph.key+'"]').click();await frame();
-    check(sv.sgt && sgtOut().querySelector('.sgt-set'),'A test saved without its phase key is not shown for the phase of its name');
+    check(sgtOut().querySelector('.sgt-set'),'The restored test is not shown for its phase');
     St.removePhase(ph2.key);await frame();check(sv.sgt,'Deleting another phase dropped the test');
     St.removePhase(ph.key);await frame();check(!sv.sgt,'The test of a deleted phase was kept');
     record('The space-group test is shown and applied only for the phase it was run on, saved with it, and dropped with it');

@@ -184,8 +184,8 @@
     const calibration={format:'powder6-instrument-resolution',version:2,profile:'constant-wavelength',profileType:'split_pvoigt',values:Object.fromEntries(w.RVCore.instrumentProfileParams('split_pvoigt').map(p=>[p[0],p[1]]))},pickFiles=RV.ui.pickFiles;RV.ui.pickFiles=async()=>[new w.File([JSON.stringify(calibration)],'split-calibration.json',{type:'application/json'})];
     try{q('[data-res-cal="load"]').click();let loadUntil=Date.now()+2000;while(!q('[data-res-status]').textContent.includes('Loaded split-calibration.json')){if(Date.now()>loadUntil)throw Error('Calibration did not load');await wait(20);}}finally{RV.ui.pickFiles=pickFiles;}
     check(q('[data-res-profile]').textContent.includes('Split pseudo-Voigt') && !q('#dlg [data-key="U_L"]').closest('div').hidden && q('#dlg [data-key="U"]').closest('div').hidden,'Calibration did not detect its coefficient family');q('#dlg .btns .primary').click();await resolution;await frame();check(second.inst.resolutionType==='split_pvoigt' && ds.inst.resolutionType==='gsas_cw','Resolution affected wrong datasets');check(S.phases[0].profileType==='gsas_cw','Resolution changed shared phase type');record('resolution detects loaded calibration types and explicitly targets datasets');
-    const ph=S.phases[0],I={phaseKey:ph.key,phaseName:ph.name,dsId:ds.id,dsName:ds.name,sg:ph.sg,cell:St.cellOf(ph,ds.p),ops:ph.ops,wyckoff:ph.wyckoff,stamp:new Date().toISOString(),lambda:ds.inst.lambda1,det:[]};
-    RV.solve.state.wy={I,stamp:I.stamp,pick:0,sols:[{sites:[{element:'Si',x:0,y:0,z:0,wyckoff:'1a',multiplicity:1}],z:1}],formula:'Si',vc:125,o:{},results:{},seconds:1};RV.fitHistory.solution('wy',RV.solve.state.wy);
+    const ph=S.phases[0],I={phaseKey:ph.key,phaseName:ph.name,dsId:ds.id,dsName:ds.name,sg:ph.sg,cell:St.cellOf(ph,ds.p),ops:ph.ops,wyckoff:ph.wyckoff,stamp:new Date().toISOString(),lambda:ds.inst.lambda1,refl:[],det:[],pre:null};
+    RV.solve.state.wy={I,stamp:I.stamp,pick:0,sols:[{sites:[{element:'Si',x:0,y:0,z:0,wyckoff:'1a',multiplicity:1}],z:1}],formula:'Si',vc:{windows:[]},o:{},results:{zStopped:{skipped:[],cut:[]}},log:[],seconds:1};RV.fitHistory.solution('wy',RV.solve.state.wy);
     q('#tab-structure').click();RV.layout.structureResult('wy');await frame();
     const structureTabs=q('.structure-result-tabs');check(structureTabs.classList.contains('calculation-tabs') && structureTabs.querySelectorAll('[role="tab"]').length===4 && w.getComputedStyle(structureTabs).position==='sticky','Structure results do not use four sticky Method-style tabs');
     check(!q('[data-sv="wy-show"],[data-sv="cf-show"]'),'Redundant Show structure action remains');record('Structure output uses sticky tabs and displays structures without a Show button');
@@ -208,9 +208,8 @@
       check(!!resultPanel.querySelector('[data-res-part="atoms"]')===(method==='rietveld'),'Wrong atom section for '+method);
       if(method==='wppf'){
         q('#tab-structure').click();await frame();q('[data-svph="'+current.phases[0]+'"]').click();change(q('#sv-ds'),String(current.id));await frame();
-        const legacy=RV.solve.archive(false);delete legacy.opts.sgtAuto;legacy.opts.sgtN=220;RV.solve.restoreArchive(legacy);
         const I=RV.solve.state.ints,input=q('#sv-sgtn'),button=q('#solve [data-sv="sgt"]'),available=I && I.pre && I.pre.available;
-        check(RV.solve.state.opts.sgtAuto===true,'Older projects retained the fixed reflection-count default');
+        check(RV.solve.state.opts.sgtAuto===true,'The reflection count does not follow the available intensities by default');
         check(available>=4 && input.labels[0].textContent==='Number of reflections','No determined intensities or ambiguous reflection label');
         check(+input.value===Math.min(available,w.RVCore.MAX_PRECISION_REFLECTIONS) && +input.max===Math.min(available,600) && !input.disabled,'Reflection count is not based on the available intensities');
         record('space-group reflection count defaults to available intensities and shows its bound');

@@ -93,24 +93,24 @@
     St.removePhase(flat.key);St.selectPhase(ph.key);RV.app.showTab('phases');await frame();
     record('Find higher symmetry reports Fm-3m for NaCl written in P1, converts it at once, and has nothing to add afterwards');
 
-    // 4. project files: saved as .project; .archive, .powder6 and a renamed zip open; a zip without project.json does not
+    // 4. project files: saved as .project; .archive and a renamed zip open; a zip without project.json does not
     let written=null;
     w.showSaveFilePicker=async o=>({name:o.suggestedName,createWritable:async()=>{const parts=[];return {write:async b=>parts.push(b),close:async()=>{written=new Blob(parts);}};}});
     RV.ui.prompt=async()=>({compact:false,density:false});let confirms=0;RV.ui.confirm=async msg=>{confirms++;return /replaces/.test(msg);};
     await RV.cmd.saveProject();
     check(/Saved project as powder6_\d+\.project /.test(status()) && written,'Not saved as .project: '+status());
     const bytes=new Uint8Array(await written.arrayBuffer());
-    for(const name of ['saved.archive','old.powder6','renamed.zip','plain.project']){
+    for(const name of ['saved.archive','renamed.zip','plain.project']){
       St.setPhaseSG(St.phaseByKey(ph.key),St.resolveSG(221));
       await RV.cmd.readFiles([new w.File([w.Uint8Array.from(bytes)],name)]);await frame();
       check(/Opened a project/.test(status()) && S.phases[0].sg.number===123,name+' did not open as a project: '+status());
     }
-    check(confirms===4,'Opening over existing work must ask first');
+    check(confirms===3,'Opening over existing work must ask first');
     const other=new w.JSZip();other.file('data.xml','<x/>');const zipBytes=await other.generateAsync({type:'uint8array'});
     await RV.cmd.readFiles([new w.File([zipBytes],'pattern.zip')]);await frame();
     check(!/Opened a project/.test(status()),'A zip without project.json was taken for a project');
     check(q('#pane-about').textContent.includes('.project'),'About does not name the extension');
-    record('projects are saved as .project; .archive, .powder6 and any zip holding project.json open, other zips do not',{status:status().slice(0,80)});
+    record('projects are saved as .project; .archive and any zip holding project.json open, other zips do not',{status:status().slice(0,80)});
 
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

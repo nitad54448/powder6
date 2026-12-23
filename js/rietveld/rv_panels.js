@@ -52,7 +52,7 @@ RV.panels = (function () {
     if (!d) { host.removeAttribute('data-help-html'); return; }
     var i = d.inst, pol = i.radiation === 'neutron' ? 'neutrons' : { tube: 'X-rays, no monochromator', mono: 'X-rays, monochromator at 2θ = ' + i.monoTth + '°', sync: 'synchrotron, polarised fraction ' + i.polFrac, none: 'X-rays, no polarisation correction' }[i.pol];
     var pts = St.fitPoints(d), nFit = pts.tth.length - pts.nExcluded;
-    var info = '<dl><dt>λ</dt><dd>' + i.lambda1 + (i.ratio > 0 && i.lambda2 > 0 ? ' and ' + i.lambda2 + ' Å, ratio ' + i.ratio : ' Å') + (i.anode && St.ANODES[i.anode] && Math.abs(St.ANODES[i.anode][0] - i.lambda1) < 1e-6 ? ' (' + i.anode + ')' : '') + '</dd>' +
+    var info = '<dl><dt>λ</dt><dd>' + esc(i.lambda1 + (i.ratio > 0 && i.lambda2 > 0 ? ' and ' + i.lambda2 + ' Å, ratio ' + i.ratio : ' Å') + (i.anode && St.ANODES[i.anode] && Math.abs(St.ANODES[i.anode][0] - i.lambda1) < 1e-6 ? ' (' + i.anode + ')' : '')) + '</dd>' +
       '<dt>Beam</dt><dd>' + esc(pol) + '</dd>' +
       '<dt>Fitted</dt><dd>' + i.tthMin.toFixed(2) + '–' + i.tthMax.toFixed(2) + '°, ' + nFit + ' of ' + d.tth.length + ' points' + (d.step ? ', step ' + (+d.step.toPrecision(3)) + '°' : '') + '</dd>' +
       '<dt>Background</dt><dd>' + (i.bkgType === 'spline' ? 'spline through ' + plural(i.bkgX.length, 'anchor') : plural(i.bkgN, 'Chebyshev term')) + '</dd>' +
@@ -754,7 +754,7 @@ RV.panels = (function () {
 
   // ================================================================ Settings tab
   var FIELDS = [
-    {legend:'History storage',fields:[{key:'historyMB',label:'Automatic history budget /MB',type:'num',hint:'Oldest unkept calculations are removed when this budget is exceeded. Kept records are preserved.'},{key:'historyCount',label:'Recent unkept calculations per method',type:'int',hint:'Charge-flipping and Wyckoff results have their own quota of the same size. Observation arrays are stored once. History retains complete global sets and grouped individual batches.'}]},
+    {legend:'History storage',fields:[{key:'historyMB',label:'Automatic history budget /MB',type:'num',hint:'Fits, charge-flipping runs and Wyckoff runs each have a budget of this size. The oldest unkept ones are removed when it is exceeded. Kept records are preserved.'},{key:'historyCount',label:'Recent unkept calculations per method',type:'int',hint:'Charge-flipping runs and Wyckoff runs each have their own quota of the same size. Observation arrays are stored once. History retains complete global sets and grouped individual batches.'}]},
     { legend: 'Numerical conditions', fields: [
       { key: 'algorithm', label: 'Algorithm', type: 'select', options: [['lm', 'LM · Levenberg–Marquardt'], ['pt', 'PT · parallel tempering + LM finish']], hint: 'PT uses WebGPU when available, with automatic CPU fallback. LM then converges in double precision and estimates uncertainties. Results record which PT backend ran.' },
       { key: 'ptSweeps', label: 'PT sweeps', type: 'int', pt: true, hint: '10 to 100000 sweeps; a sweep is one proposal per refined variable per replica, so its cost grows with the number of ticked parameters.' },
