@@ -5,16 +5,13 @@ RV.project = (function(){
   'use strict';
   var St=RV.state,S=St.S,columns=['tth','y','sig','weights'];
   /* The project format. One version is written and read, and nothing is converted: a change to what a file holds raises
-     VERSION, and a file of another version is refused with a message that names the Powder 6 that wrote it. */
+     VERSION, and a file of another version is refused. */
   var FORMAT='powder6-project',VERSION=7;
   function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
   // why doc cannot be read as a project, '' when it can
   function formatIssue(doc){
     if(!plain(doc) || doc.format!==FORMAT)return 'This is not a Powder 6 project.';
-    if(doc.version===VERSION)return '';
-    if(!Number.isInteger(doc.version))return 'The format version of this project is not readable.';
-    var by=/^Powder 6, (\d{1,4}\.\d{1,4}\.\d{1,4})/.exec(doc.program);
-    return 'This project was saved by '+(doc.version<VERSION?'an earlier':'a later')+' version of Powder 6 ('+(by?by[1]+', ':'')+'project format '+doc.version+'), and this version reads format '+VERSION+' only. Open it with the version that saved it.';
+    return doc.version===VERSION?'':'This project is not in format '+VERSION+', the only project format that this version of Powder 6 reads.';
   }
   /* In memory a structure solution holds the WPPF extraction it was made from (solution.I), one object for all the
      solutions made from it. A file writes each extraction once, in a table, and a solution holds its key there. */

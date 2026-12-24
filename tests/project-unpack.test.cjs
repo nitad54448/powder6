@@ -72,14 +72,11 @@ test('a missing column file is refused',
 test('datasets must be a list',
   rejects(doc => { doc.datasets = {}; }, /Missing project datasets/));
 
-test('one project format is read: another one is refused, and the message names the Powder 6 that saved it', async () => {
+test('one project format is read, and any other one is refused', async () => {
   const say = async edit => { try { await RV.project.unpack(await archive(edit)); } catch (e) { return e.message; } return 'read'; };
   assert.equal(RV.project.VERSION, 7); assert.equal(await say(doc => { doc.version = 7; }), 'read');
-  assert.equal(await say(doc => { doc.version = 6; doc.program = 'Powder 6, 5.0.1 (24 dec 2026)'; }), 'This project was saved by an earlier version of Powder 6 (5.0.1, project format 6), and this version reads format 7 only. Open it with the version that saved it.');
-  assert.match(await say(doc => { doc.version = 8; doc.program = 'Powder 6, 6.2.0'; }), /a later version of Powder 6 \(6\.2\.0, project format 8\)/);
-  // only a version number of the file is repeated
-  for (const program of [undefined, 5, { a: 1 }, 'Powder 6, <b>3.0.1</b>', 'Other, 3.0.1']) assert.match(await say(doc => { doc.version = 4; doc.program = program; }), /an earlier version of Powder 6 \(project format 4\)/);
-  assert.match(await say(doc => { doc.version = '5'; }), /format version of this project is not readable/);
+  // the message repeats nothing of the file
+  for (const version of [6, 8, '7', 7.5, null, undefined, { a: 1 }, '<b>6</b>']) assert.equal(await say(doc => { doc.version = version; doc.program = 'Powder 6, <b>5.0.1</b>'; }), 'This project is not in format 7, the only project format that this version of Powder 6 reads.');
   assert.match(await say(doc => { doc.format = 'other'; }), /not a Powder 6 project/);
 });
 

@@ -2,6 +2,14 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 6.0.1 - 24 December 2026
+
+Projects of earlier versions are no longer mentioned. What a project file holds does not change, and projects of 6.0.0 open as before.
+
+1. **One refusal.** A project that is not in format 7 is refused with one message: "This project is not in format 7, the only project format that this version of Powder 6 reads." It no longer names the version that saved the file or tells you to use that version.
+2. **README and documentation.** The instructions for opening older projects with older versions are removed, also from "Recent changes".
+3. **Validation.** The Node suite `project-unpack` checks the message for earlier, later and unreadable format numbers.
+
 ## 6.0.0 - 24 December 2026
 
 The space-group test after a conversion to other axes. The project format becomes 7 and no older format is read, which makes this a MAJOR release.
