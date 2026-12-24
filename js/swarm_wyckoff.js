@@ -1,5 +1,4 @@
 // Updated for Powder 5 version 180, 16 October 2026.
-const SHARKO_SWARM_WYCKOFF_VERSION = '1.1.1';
 
 /* ------------------------------------------------------------------
    swarm_wyckoff.js - the whole Wyckoff-constrained structure search.
@@ -2721,6 +2720,6 @@ let needCurrentEval = true, firstEval = (wi === 0);
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { SHARKO_SWARM_WYCKOFF_VERSION, runWyckoffSearch, swPackReflections, swScatteringTable,
+    module.exports = { runWyckoffSearch, swPackReflections, swScatteringTable,
                        swMaxGenAtoms, rampedGroupCount, swSetSeed, swSeed, swRng, swCheckSpread, swResultOrder };
 }

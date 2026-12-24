@@ -97,7 +97,6 @@
     }).join(',');
   }
   function formatShift(p) { return p.map(fracText).join(','); }
-  function isIdentity(P, p) { return P.every(function (v, i) { return Math.abs(v - I3[i]) < 1e-9; }) && (!p || p.every(function (v) { return isInt(v); })); }
 
   // ---------------------------------------------------------------- operators
   function opToNew(op, P, p, Pi) {
@@ -478,7 +477,7 @@
   }
 
   var api = { useWasm:useWasm, findSymmetryWasm:findSymmetryWasm, symmetryJob:symmetryJob, speciesKeys:speciesKeys, OCC_TOL:OCC_TOL, det3: det3, opXyz: opXyz, inv3: inv3, metric: metric, cellFromMetric: cellFromMetric, transformCell: transformCell, parseBasis: parseBasis, parseShift: parseShift,
-              formatBasis: formatBasis, formatShift: formatShift, isIdentity: isIdentity, opToNew: opToNew, opToOld: opToOld, relation: relation,
+              formatBasis: formatBasis, formatShift: formatShift, opToNew: opToNew, opToOld: opToOld, relation: relation,
               findTransforms: findTransforms, metricMisfit: metricMisfit, convertStructure: convertStructure, derive: derive, hklToNew: hklToNew, IDENTITY: I3.slice() };
   root.SGConvert = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

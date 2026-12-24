@@ -2,6 +2,15 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 5.0.0 - 24 December 2026
+
+Code for older versions, and code that nothing used, is removed. Projects of version 4 open as before: the project format is still 6. The release is MAJOR only because of point 1.
+
+1. **Old instrument calibrations.** A calibration saved before version 2.5 (October 2026) is no longer read. It is refused with a message that names its version, and nothing changes in the project. To keep such a calibration, load it in a version from 2.5 to 4.0.2 and save it there again. Calibrations saved since then, and the presets that come with the program, load as before.
+2. **Unused code.** Removed from the Wyckoff search: the density at each site, which was always empty because that search has no map. Removed from the space-group engine: a second set of rules for absent reflections and multiplicities, which nothing used. Also removed: some functions and version numbers inside the program that nothing used. No calculation changes.
+3. **Documentation.** The table of files said to load an absorption table in Datasets → Absorption, which has no such button. It now says to put `absorption.json` back beside `index.html`, or to drop a table on the window.
+4. **Validation.** The page `workspace` checks that a calibration of the old version is refused with its message and changes nothing.
+
 ## 4.0.2 - 24 December 2026
 
 Two corrections to 4.0.0. The project format is the same.

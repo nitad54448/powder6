@@ -1083,7 +1083,6 @@ RV.state = (function () {
       var b = ds.calculations[m]; b.stats = null; b.esd = {}; b.ints = null;
     });
   }
-  function invalidateAll() { S.datasets.forEach(invalidate); }
   // list: the datasets to change (default: the selected ones); template: also the start values of the phase
   function setParam(name, value, list, template) {
     var c=C.classify(name),ph=c.phase?phaseByKey(c.phase):null,targets=(list || selected()).filter(function(d){return own(d.p,name);}),staged=[];
@@ -1706,7 +1705,7 @@ RV.state = (function () {
     currentPhase: currentPhase, selectPhase: selectPhase, makePhase: makePhase, addAtomTo: addAtomTo, addPhase: addPhase, removePhase: removePhase,
     hasPhase: hasPhase, phasesIn: phasesIn, participatingPhases:participatingPhases, holdersOf: holdersOf, setPhaseIn: setPhaseIn,
     phaseChanged: phaseChanged, renameAtom: renameAtom, removeAtom: removeAtom, replaceAtoms: replaceAtoms, setPhaseSG: setPhaseSG, convertPhase: convertPhase, allSettings: allSettings, cleanLabel: cleanLabel,
-    invalidate: invalidate, invalidateAll: invalidateAll, setParam: setParam, setFit: setFit, copyParams: copyParams,
+    invalidate: invalidate, setParam: setParam, setFit: setFit, copyParams: copyParams,
     pointWeight: pointWeight, fitPoints: fitPoints, phaseDefs:phaseDefs, problemFor: problemFor, jobFor: jobFor, globalJob: globalJob, sharedStartConflicts:sharedStartConflicts, resolveSharedStarts:resolveSharedStarts, fitNames: fitNames, calcFor: calcFor,
     estimateScales: estimateScales, applyResult: applyResult, fitStatus: fitStatus,
     calculationIssue: calculationIssue, setCalculation: setCalculation, saveCalculation: saveCalculation, projectJSON: projectJSON, prepareProject: prepareProject, commitProject: commitProject, setBusy: setBusy

@@ -1,31 +1,12 @@
 /* ------------------------------------------------------------------
    Interatomic distances for a candidate structure.
 
-   Two uses, and they want different things.
-
-   Ranking. When several assignments fit the intensities within a hundredth of
-   a correlation unit - which is the normal state of affairs, not a failure -
-   the map has stopped discriminating and chemistry has to. A model with a
-   1.4 A Pb-O contact is wrong however well it correlates, and one whose S-O
-   distances cluster at 1.48 A is right in a way the correlation cannot see.
-
-   Inspection. Given a site, what is around it and how far. This is the
-   question a crystallographer asks of any proposed structure, and answering it
-   turns a coordinate table from a list of numbers into something judgeable.
-
-   Both are computed from the same symmetry expansion, which is why they live
-   together.
+   They rank candidates. When several assignments fit the intensities within a
+   hundredth of a correlation unit - which is the normal state of affairs, not
+   a failure - the map has stopped discriminating and chemistry has to. A model
+   with a 1.4 A Pb-O contact is wrong however well it correlates, and one whose
+   S-O distances cluster at 1.48 A is right in a way the correlation cannot see.
    ------------------------------------------------------------------ */
-
-/**
- * Module version.
- *
- * It was in module.exports and defined NOWHERE. In a browser the export block
- * never runs, so nothing showed; under Node it is a ReferenceError at load,
- * which means the "node-side unit test" this module exports itself for could
- * not require it at all.
- */
-const SHARKO_CONTACTS_VERSION = '1.1.0';
 
 /* ------------------------------------------------------------------
    Tunables. Named because two of them are tolerances that look
@@ -46,7 +27,6 @@ const CT_DEFAULTS = Object.freeze({
     // modulo one lattice translation, has no boundary to fall off.
     dedupeTolFrac: 1e-4,
     contactCutoffA: 3.6,        // neighbour list radius
-    maxNeighbours: 12,
     // First coordination shell as a multiple of the SHORTEST contact. A flat
     // radius counts whatever lies beyond the real polyhedron: at 3.2 A a
     // sulfate sulfur came back nine-coordinate with a mean bond of 2.7 A.
@@ -246,39 +226,6 @@ function cartDistance(dx, dy, dz, orth) {
 }
 
 /**
- * Neighbours of one asymmetric-unit site, nearest first.
- *
- * Only images in the home cell are used as the reference atom - the others are
- * the same atom seen from a different cell, and listing each of them would
- * repeat every contact 27 times.
- */
-function contactsForSite(siteIdx, sites, symOps, orth, options = {}) {
-    const cutoff = options.cutoff ?? CT_DEFAULTS.contactCutoffA;
-    const maxN = options.max ?? CT_DEFAULTS.maxNeighbours;
-    // The shell count and the pair box both come from the cell and the cutoff
-    // now, rather than from a hardcoded 1 and 1.2. See ctShellRange().
-    const { inCell, all } = expandForContacts(sites, symOps, ctShellRange(orth, cutoff, options));
-    const [BX, BY, BZ] = ctPairBox(orth, cutoff);
-
-    const ref = inCell.find(p => p.site === siteIdx);
-    if (!ref) return [];
-
-    const out = [];
-    for (const q of all) {
-        const dx = q.x - ref.x, dy = q.y - ref.y, dz = q.z - ref.z;
-        if (Math.abs(dx) > BX || Math.abs(dy) > BY || Math.abs(dz) > BZ) continue;
-        const d = cartDistance(dx, dy, dz, orth);
-        if (d > cutoff) continue;
-        // Its own image, at any translation -- not merely something zero away.
-        if (d < 1e-4 && q.idx === ref.idx) continue;
-        out.push({ element: q.element, site: q.site, d,
-                   symmetryRelated: q.site === siteIdx });
-    }
-    out.sort((a, b) => a.d - b.d);
-    return out.slice(0, maxN);
-}
-
-/**
  * Whole-structure contact summary, for ranking candidates.
  *
  * `windows` are the user's distance restraints, in the same shape the search
@@ -423,7 +370,7 @@ function contactSummary(sites, symOps, orth, windows = [], options = {}) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { SHARKO_CONTACTS_VERSION, CT_DEFAULTS, expandForContacts, contactsForSite,
+    module.exports = { CT_DEFAULTS, expandForContacts,
                        contactSummary, cartDistance,
                        ctCellWidths, ctShellRange, ctPairBox };
 }

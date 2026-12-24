@@ -1,5 +1,4 @@
 // Updated for Powder 5 version 180, 16 October 2026.
-const SHARKO_COORD_REFINE_VERSION = '1.1.1';
 
 /* ------------------------------------------------------------------
    coord_refine.js - the last step: Wyckoff-constrained coordinate
@@ -687,7 +686,7 @@ function crSolve(A, b, n) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { SHARKO_COORD_REFINE_VERSION, CR_DEFAULTS,
+    module.exports = { CR_DEFAULTS,
                        refineCoordinatesAgainstWppf,
                        crGroupReflections, crExpand, crStructureFactor, crSolve };
 }

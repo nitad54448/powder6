@@ -483,21 +483,6 @@ RV.cmd = (function () {
 
   function setMethod(ph, m) { if (!S.busy) RV.app.calculation(m); }
 
-  /* A phase put in the selected datasets, or taken out of them (the box of each row of the Phases panel, the command
-     phases>>). A phase taken out keeps its values in the dataset, for when it comes back. */
-  function phaseIn(ph, on, list) {
-    if (!idle()) return false;
-    list = list || sel();
-    if (!need(list.length, 'Select the datasets to put ' + ph.name + ' in or take it out of.')) return false;
-    var todo = list.filter(function (ds) { return St.hasPhase(ds, ph) !== !!on; });
-    if (!todo.length) { ui.toast(ph.name + ' is ' + (on ? 'already in' : 'in none of') + ' the ' + plural(list.length, 'selected dataset') + '.', 'info'); return false; }
-    snapshot((on ? 'putting ' : 'taking ') + ph.name + (on ? ' in ' : ' out of ') + plural(todo.length, 'dataset'));
-    St.setPhaseIn(todo, ph, on);
-    var n = St.holdersOf(ph).length;
-    ui.toast(ph.name + (on ? ' put in ' : ' taken out of ') + todo.map(function (d) { return d.name; }).slice(0, 4).join(', ') + (todo.length > 4 ? ' …' : '') + '; it is in ' + n + ' of ' + plural(S.datasets.length, 'dataset') + '.' +
-             (on && ph.method === 'rietveld' ? ' Its scale was estimated there.' : '') + (!on ? ' Its values there are kept for when it comes back.' : ''), 'ok');
-    return true;
-  }
   // phases>>p1&p2, phases>>all, phases>>none: the phases of the selected datasets (keys or names)
   function setPhasesOfSelection(arg) {
     if (!idle() || !haveSel()) return;
@@ -708,30 +693,14 @@ RV.cmd = (function () {
     }
     if (doc.format === 'powder6-instrument-resolution') {
       if (doc.profile !== 'constant-wavelength') throw new Error('Unsupported instrument calibration profile.');
-      if (doc.version === 2) return checked(doc.profileType,doc.values,doc);
-      if (doc.version !== 1) throw new Error('Unsupported instrument calibration version.');
-      C.INSTRUMENT_PROFILE.forEach(function (p) { if (!doc.values || !Number.isFinite(doc.values[p[0]])) throw new Error('Missing coefficient ' + p[0]); });
-      // Earlier exports stored a canonical TCH approximation plus their source.
-      // Recover the declared profile, its mixture and both split flanks; keep
-      // any edits to the exported mean width coefficients.
-      if (doc.source && validType(doc.source.profileType) && doc.source.parameters) {
-        var recovered = calibrationOf(doc.source), values = Object.assign({},recovered.values);
-        if (recovered.profileType === 'split_pvoigt') {
-          ['U','V','W','X'].forEach(function (name) {
-            var mean = (values[name+'_L'] + values[name+'_R'])/2, delta = doc.values[name] - mean;
-            values[name+'_L'] += delta; values[name+'_R'] += delta;
-          });
-        } else C.instrumentProfileParams(recovered.profileType).forEach(function (p) { if (Number.isFinite(doc.values[p[0]])) values[p[0]] = doc.values[p[0]]; });
-        return checked(recovered.profileType,values,Object.assign({},recovered,{label:doc.label || recovered.label}));
-      }
-      return checked(doc.profileType || 'gsas_cw',doc.values,doc);
+      if (doc.version !== 2) throw new Error('Instrument calibration version ' + doc.version + ' is not supported (expected 2).');
+      return checked(doc.profileType,doc.values,doc);
     }
     if (doc.format !== PRESET_FORMAT) throw new Error('Expected a Powder 6 instrument calibration or peak-shape preset, not format ' + JSON.stringify(doc.format === undefined ? null : doc.format) + ' (expected ' + PRESET_FORMAT + ').');
     if (doc.version !== 2) throw new Error('Peak-shape preset version ' + doc.version + ' is not supported (expected 2).');
     if (!doc.parameters || !validType(doc.profileType)) throw new Error('The peak-shape preset has no parameters or an unknown profile type (' + doc.profileType + ').');
     if (doc.separatedProfile === true || doc.profileType === 'gsas_cw') throw new Error('This is a sample-broadening preset. Load it from the active dataset; use Save instrument profile for instrument parameters.');
-    var type = doc.profileType, P = doc.parameters, notes = [];
-    values = {};
+    var type = doc.profileType, P = doc.parameters, notes = [], values = {};
     function read(name, optional) {
       var raw = P['param-'+name.toLowerCase()];
       if (raw == null && optional) return 0;
@@ -759,8 +728,7 @@ RV.cmd = (function () {
     } else {
       C.instrumentProfileParams(type).forEach(function (p) { values[p[0]] = read(p[0]); });
     }
-    return checked(type,values,{label:doc.label || C.PROFILE_LABELS[type],conversion:{approximate:false,notes:notes},
-      source:{format:doc.format,version:doc.version,profileType:type,label:doc.label,parameters:Object.assign({},P)}});
+    return checked(type,values,{label:doc.label || C.PROFILE_LABELS[type],conversion:{approximate:false,notes:notes}});
   }
 
   async function resolution(initialDocument, initialName) {
@@ -1841,5 +1809,5 @@ RV.cmd = (function () {
            deleteDatasets: deleteDatasets, estimate: estimate, cloneTo: cloneTo, tickSteps: tickSteps, fitGroupState: fitGroupState, setFitGroup: setFitGroup,
            fit: fit, fitSelected: fitSelected, globalFit: globalFit, stop: stop, undo: undo, saveProject: saveProject, openProject: openProject,
            demo: demo, runCommand: runCommand, showHelp: showHelp, openDocumentation: openDocumentation, why: why, syncButtons: syncButtons, phaseFromCif: phaseFromCif,
-           phaseIn: phaseIn, setPhasesOfSelection: setPhasesOfSelection, phaseMap: phaseMap, sharing: sharing, shareGroups: shareGroups };
+           setPhasesOfSelection: setPhasesOfSelection, phaseMap: phaseMap, sharing: sharing, shareGroups: shareGroups };
 })();

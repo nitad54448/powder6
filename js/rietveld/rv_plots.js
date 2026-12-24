@@ -273,8 +273,6 @@ RV.plots = (function () {
     });
   }
 
-  // the pixel of a 2theta on the pattern plot (NaN before it is drawn)
-  function pxOf(x) { return P.pat && P.pat.view ? P.pat.px(x) : NaN; }
-  return { init: init, refresh: refresh, show: show, autoscale: autoscale, exportPNG: exportPNG, redrawAll: redrawAll, plotted: plotted, build: build, legendIndices:legendIndices, backgroundAt:backgroundAt, backgroundSubtracted:backgroundSubtracted, pxOf: pxOf, anchorAt:anchorAt,
+  return { init: init, refresh: refresh, show: show, autoscale: autoscale, exportPNG: exportPNG, redrawAll: redrawAll, plotted: plotted, build: build, legendIndices:legendIndices, backgroundAt:backgroundAt, backgroundSubtracted:backgroundSubtracted, anchorAt:anchorAt,
            color: color, colorVar: colorVar, phaseColor: phaseColor, phaseVar: phaseVar, phaseIndex: phaseIndex, _plots: P };
 })();

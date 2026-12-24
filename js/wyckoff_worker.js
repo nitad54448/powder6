@@ -1364,23 +1364,6 @@ if (constraintBreak) {
         });
 
         const formattedSites = best.sites.map((s, i) => {
-            // THE DENSITY ACTUALLY UNDER THE SITE.
-            //
-            // This was hardcoded to 1.0, so every site claimed a full peak
-            // whether it sat on one or on vacuum, and the one column that
-            // would have shown a site fitted to empty map read the same as a
-            // site fitted to the heaviest atom in the cell. The map arrives
-            // scaled so its maximum is 1, so this is directly comparable
-            // between sites and between runs.
-            // No map, no map density. Reporting 0 would read as "sits on
-            // nothing" rather than "was never measured".
-            // NO MAP ON THIS ROUTE, SO NO MAP DENSITY. Explicitly null rather
-            // than absent: the site table can then show "not applicable"
-            // instead of a number the method never had access to. Filling this
-            // in would mean handing the Wyckoff search the charge-flipping map
-            // to score itself against, which is the coupling being removed.
-            const mapDensity = null;
-
             // Nearest neighbours, as measured - not as assumed. Nothing here
             // asks what coordination the site OUGHT to have; it reports what
             // the fitted structure has, so a missing bond or an impossible
@@ -1404,44 +1387,12 @@ if (constraintBreak) {
                 multiplicity: s.multiplicity,
                 wyckoff: s.wyckoff,
                 special: s.multiplicity < symops.length,
-                // TWO DIFFERENT NUMBERS, BOTH USEFUL, NEITHER A PEAK SEARCH.
-                //
-                //   mapDensity  the density under this site as a fraction of
-                //               the MAP's maximum. An absolute statement: 0.93
-                //               means this site sits on something nearly as
-                //               strong as the strongest feature in the cell,
-                //               and a value at or below zero means it sits on
-                //               nothing at all - the map had no opinion about
-                //               it and it was placed by composition and
-                //               penalties alone.
-                //
-                //   relative    the same sample against the strongest FITTED
-                //               site. A ranking among the sites actually
-                //               proposed, which is what the peak-picking path
-                //               reports, so the two tables mean the same
-                //               thing. Its top entry is 1.000 by construction
-                //               and therefore says nothing on its own.
-                //
-                // `height` is kept as an alias of mapDensity so existing
-                // callers keep working; new code should read mapDensity and
-                // say which of the two it is showing.
-                mapDensity,
-                height: mapDensity,
                 contacts: near.slice(0, 6),
                 // The shortest contact of all, which is the single number that
                 // says whether this site is physically possible.
                 shortestContact: near.length ? near[0].distance : null
             };
         });
-
-        // `relative` is each site's height against the tallest FITTED site,
-        // matching what the peak-picking path reports, so the two routes'
-        // tables mean the same thing.
-        const topH = formattedSites.reduce(
-            (m, s) => Number.isFinite(s.mapDensity) ? Math.max(m, s.mapDensity) : m, 0);
-        for (const s of formattedSites) {
-            s.relative = (topH > 0 && Number.isFinite(s.mapDensity)) ? s.mapDensity / topH : null;
-        }
 
         return {
             sites: formattedSites,

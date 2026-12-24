@@ -25,15 +25,6 @@
    plus projectSites(), which is what keeps the PSO inside the subspace.
    ------------------------------------------------------------------ */
 
-/**
- * Module version.
- *
- * It was in module.exports and defined nowhere. The browser never runs that
- * block so nothing showed; under Node it is a ReferenceError at load, which
- * means the unit tests these exports exist for could not require the module.
- */
-const SHARKO_WYCKOFF_ASSIGN_VERSION = '1.1.0';
-
 /* ------------------------------------------------------------------
    KERNEL CAPACITIES.
 
@@ -1363,7 +1354,7 @@ function parseFormula(formula, Z = 1) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { SHARKO_WYCKOFF_ASSIGN_VERSION,
+    module.exports = {
         WY_MAX_SITES, WY_MAX_ELEM, WY_MAX_OPS, WY_MAX_RULES, WY_MAX_COORD_SLOTS,
         wyckoffFreedom, wyckoffProjector, projectOnto, wyckoffShift,
         siteStabilizer, siteHasInversion, coordinationCompatible, coordinationFromWindows,

@@ -1,5 +1,4 @@
 // Updated for Powder 5 version 179, 5 October 2026.
-const SHARKO_OBSERVATIONS_VERSION = '1.1.1';
 
 /* ------------------------------------------------------------------
    Observation preparation for the Wyckoff structure search.
@@ -370,7 +369,7 @@ function obsGroupVariance(members) {
     return Math.max(v + c, 1e-3 * v);
 }
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { SHARKO_OBSERVATIONS_VERSION, powderMultiplicity, twoThetaFromD,
+    module.exports = { powderMultiplicity, twoThetaFromD,
                        obsLorentzPolarization, normaliseObservations,
                        wilsonB, obsGroupVariance };
 }
