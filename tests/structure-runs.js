@@ -148,6 +148,15 @@
     RV.history.undo();await frame();check(held()===[X,Z].join() && live()===X,'The undo of Set removed the run of the solution that it brought back: '+held());
     record('the History limits never remove the run of the live solution');
 
+    // 15. the space-group test in the report from Plots is of a phase of the project, whether the fit reported holds it or not
+    const pattern=S.datasets[0],later=St.makePhase({name:'Later phase',sg:St.resolveSG(1),cell:{a:5,b:5.3,c:5.7,alpha:90,beta:95,gamma:90},atoms:[]}),group={number:1,symbol:'P 1',hall:'P 1',recs:[]};
+    St.selectIds([pattern.id]);St.setCalculation('lebail');await RV.cmd.fit();const older=RV.fitHistory.latest('lebail');check(older,'No Le Bail fit: '+status());
+    St.addPhase(later,[pattern.id]);RV.solve.state.sgt={n:9,laue:'-1',fitRec:group,rows:[{recs:[group],m:0,untested:0,p:.9}],phaseKey:later.key,phaseName:later.name,sgSymbol:'P1',dsId:pattern.id,dsName:pattern.name,stamp:'then'};
+    const written=async()=>{q('#tab-pattern').click();await frame();let blob=null;const keep=w.URL.createObjectURL,go=w.HTMLAnchorElement.prototype.click;w.URL.createObjectURL=b=>{blob=b;return keep.call(w.URL,b);};w.HTMLAnchorElement.prototype.click=function(){if(!this.download)go.call(this);};RV.pdf.report();w.URL.createObjectURL=keep;w.HTMLAnchorElement.prototype.click=go;check(blob,'No report: '+status());return new TextDecoder('latin1').decode(await blob.arrayBuffer());};
+    check(RV.fitHistory.latest('lebail').id===older.id && /Space-group test/.test(await written()),'The test of a phase made after the fit is not in the report');
+    await RV.cmd.fit();check(RV.fitHistory.latest('lebail').id!==older.id,'No second Le Bail fit: '+status());St.removePhase(later.key);check(!/Space-group test/.test(await written()),'The test of a deleted phase is in the report');
+    record('the report of a fit has the space-group test of a phase made later, and not that of a deleted one');
+
     w.Worker=Orig;check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:String(e && e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

@@ -1685,7 +1685,6 @@ RV.state = (function () {
       var b=d.calculations && d.calculations[S.calculation];
       if(b && b.ints && b.signature===calculationSignature(d))d.ints=cloneCalculation(b.ints);
     });
-    RV.bus.emit('project');
     RV.bus.emit('settings', '*'); RV.bus.emit('calculation',S.calculation); RV.bus.emit('fitmode'); RV.bus.emit('phases'); RV.bus.emit('phaseSel'); RV.bus.emit('datasets');
     RV.bus.emit('selection');
   }

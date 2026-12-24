@@ -2,7 +2,7 @@
  *  as on paper) and the results of the Results tab; then the structure solution of the Solve tab, if there is one.
  *  A small PDF 1.4 writer of its own (no library): A4 pages, the standard fonts Helvetica, Helvetica-Bold and Courier in
  *  WinAnsi encoding (Greek letters spelled out), the plots as JPEG images.
- *  RV.pdf.report()  (the Report button, File menu);  RV.pdf.build(list) -> Uint8Array, for tests.
+ *  RV.pdf.report()  (the Report button, File menu).
  */
 RV.pdf = (function () {
   'use strict';
@@ -216,8 +216,9 @@ RV.pdf = (function () {
   }
 
   // ---------------------------------------------------------------- the report
-  function build(list) {
-    var d = new Doc(), title = 'Powder 6 report, ' + ui.stamp().slice(0, 16), sol = RV.layout && RV.layout.resultTab()==='solve'?{lines:[]}:RV.layout && RV.layout.resultTab()==='structure-results' && RV.solve && RV.solve.reportSelected?RV.solve.reportSelected():RV.solve && RV.solve.report ? RV.solve.report() : { lines: [] };
+  // the datasets of list, and sol, the structure solution as RV.solve.report gives it
+  function build(list, sol) {
+    var d = new Doc(), title = 'Powder 6 report, ' + ui.stamp().slice(0, 16);
     d.heading('Powder 6: Rietveld, Le Bail and WPPF', 16, 0);
     d.para(ui.stamp() + '. Powder 6, version ' + RV.version + ', fit core ' + RVCore.VERSION + '. ' + list.length + (list.length === 1 ? ' dataset' : ' datasets') + '; phases: ' +
            (S.phases.map(function (p) { return p.name + ' (' + St.sgText(p.sg) + ', ' + RVCore.METHOD_LABELS[p.method] + ')'; }).join(', ') || 'none') + '.', 9, 0.25);
@@ -250,26 +251,25 @@ RV.pdf = (function () {
     return d.bytes(title);
   }
   function report() {
-    var list = null;
-    if (RV.fitHistory && !RV.fitHistory.viewing()) {
-      var tab = RV.layout && RV.layout.resultTab(), result = tab === 'solve' ? RV.layout.record() : tab === 'structure-results' ? RV.layout.structureRecord() : RV.fitHistory.latest(S.calculation);
-      if (result) {
-        try { return RV.fitHistory.withResult(result, report); }
-        catch (e) { ui.toast('The report could not be written: ' + ((e && e.message) || e), 'err'); return; }
-      }
-      if (tab === 'solve') { ui.toast('Select a completed fit before exporting a report.', 'info'); return; }
+    var tab = RV.layout.resultTab(), result = tab === 'solve' ? RV.layout.record() : tab === 'structure-results' ? RV.layout.structureRecord() : RV.fitHistory.latest(S.calculation);
+    if (!result && tab === 'solve') { ui.toast('Select a completed fit before exporting a report.', 'info'); return; }
+    try {
+      // The structure solution is of the project as it is. withResult puts the phases of the run in the place of those of
+      // the project, so it is made before that: a phase that the run does not hold is not a deleted one.
+      var sol = tab === 'solve' ? { lines: [] } : tab === 'structure-results' ? RV.solve.reportSelected() : RV.solve.report();
+      if (result) { RV.fitHistory.withResult(result, function () { write(St.selected(), sol); }); return; }
       // a structure result without a run in History goes with the dataset it was made from, whatever is selected
-      if (tab === 'structure-results') { var made = RV.solve.sourceDataset(RV.layout.structureKind()); if (made) list = [made]; }
-    }
-    list = list || St.selected();
+      var made = tab === 'structure-results' ? RV.solve.sourceDataset(RV.layout.structureKind()) : null;
+      write(made ? [made] : St.selected(), sol);
+    } catch (e) { ui.toast('The report could not be written: ' + ((e && e.message) || e), 'err'); }
+  }
+  function write(list, sol) {
     if (!list.length) { ui.toast('Select one or more datasets first.', 'warn'); return; }
-    var bytes;
-    try { bytes = build(list); } catch (e) { ui.toast('The report could not be written: ' + ((e && e.message) || e), 'err'); return; }
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), a = document.createElement('a');
+    var bytes = build(list, sol), url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), a = document.createElement('a');
     a.href = url; a.download = 'powder6_report_' + ui.fileStamp() + '.pdf';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
     ui.toast('Report of ' + list.length + (list.length === 1 ? ' dataset' : ' datasets') + ' saved as PDF (' + Math.round(bytes.length / 1024) + ' kB).', 'ok');
   }
-  return { report: report, build: build, codes: codes };
+  return { report: report };
 })();

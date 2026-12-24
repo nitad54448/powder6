@@ -106,6 +106,14 @@
     check(!q('#sv-fo-density').hidden && q('#sv-fo-none').hidden && peaks()===before && /Observed/.test(q('#sv-fo-note').textContent),'The map did not come back with its phase: '+q('#sv-fo-note').textContent+' / '+peaks().slice(0,120));
     record('the map of a deleted phase is not shown, and comes back with the phase after Ctrl+Z');
 
+    // Set in History brings a deleted phase back too, and takes no map away; another project has none
+    const run=RV.fitHistory.latest('wppf').id,there=()=>!q('#sv-fo-density').hidden && peaks()===before;St.removePhase(ph.key);await frame();check(!there(),'The map of a phase deleted again is shown');
+    RV.fitHistory.restore(run);await frame();check(St.phaseByKey(ph.key) && there(),'The map did not come back with the phase that Set brought back: '+peaks().slice(0,120));
+    RV.fitHistory.restore(run);RV.cmd.undo();await frame();check(there(),'Set of a run and its undo took the map away: '+peaks().slice(0,120));
+    RV.ui.confirm=async()=>true;await RV.cmd.openProject(await RV.project.unpack(await RV.project.pack()));await frame();
+    check(St.phaseByKey(ph.key) && !there() && q('#sv-fo-density').hidden && !RV.solve.sourceDataset('fo'),'The map of the session before is shown in the opened project');
+    record('the map stays through Set and goes when a project is opened');
+
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:String(e && e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

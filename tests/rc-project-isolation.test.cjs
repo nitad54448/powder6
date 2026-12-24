@@ -46,10 +46,10 @@ test('commit rejects duplicate identities independently, and safe allocator hand
   assert.throws(()=>St.commitProject(prepared),/Duplicate phase key/);assert.equal(S.phases.length,1);
   S.nextPhase=Number.MAX_SAFE_INTEGER;const huge=phase('huge');St.addPhase(huge);const next=phase('wrapped');assert.equal(next.key,'p2');
 });
-test('project replacement clears a Fourier map even when the new project reuses p1',()=>{
+test('an opened project clears a Fourier map even when it reuses p1',async()=>{
   const {c,St,phase}=app();c.FourierMap={};vm.runInContext(read('js/rietveld/rv_fourier.js'),c);c.RV.fourier.init();St.addPhase(phase('old'));
   c.RV.fourier.state.result={phaseKey:'p1',phaseName:'old',dsId:123};c.RV.fourier.state.opts.negative=true;
-  const doc=JSON.parse(St.projectJSON([]));doc.phases[0].name='new';St.commitProject(St.prepareProject(doc));assert.equal(c.RV.fourier.state.result,null);assert.equal(c.RV.fourier.state.opts.negative,false);
+  const doc=JSON.parse(St.projectJSON([]));doc.phases[0].name='new';await c.RV.cmd.openProject(doc);assert.equal(St.S.phases[0].name,'new');assert.equal(c.RV.fourier.state.result,null);assert.equal(c.RV.fourier.state.opts.negative,false);
 });
 test('opening a project without a custom absorption table restores the bundled table',async()=>{
   const {c,St,phase}=app();St.addPhase(phase('one'));c.RV.absorption.loadDocument(table(10),'absorption.json','eV',true);const doc=JSON.parse(St.projectJSON([]));assert.equal(doc.absorption,null);

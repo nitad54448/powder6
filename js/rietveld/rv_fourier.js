@@ -191,12 +191,12 @@ RV.fourier = (function(){
     }
     saveOpts();
   }
+  // the map belongs to the session: opening a project clears it (RV.cmd.openProject)
   function reset(){FO.result=null;FO.opts.negative=false;render();var note=$('#sv-fo-status');if(note)note.textContent='';}
   function init(){
     document.addEventListener('click',onClick);document.addEventListener('change',onChange);
     RV.bus.on('tab',function(){if(RV.app.resultTab()==='structure-results'&&RV.layout.structureKind()==='fo')show();});
     RV.bus.on('theme',function(){if(typeof Density3D!=='undefined'&&current()&&RV.layout.structureKind()==='fo')Density3D.applyTheme();});
-    RV.bus.on('project',reset);
     RV.bus.on('phases',function(){if(current()!==rendered)render();});   // its phase was deleted, or came back
     // the button says what is missing: the atoms of the phase, or its WPPF intensities. Both change with the
     // data (an atom added, a fit, another phase or dataset chosen), so the state follows those events.

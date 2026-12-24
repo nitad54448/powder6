@@ -1573,6 +1573,7 @@ RV.cmd = (function () {
     // a project is read as it was saved: nothing of the session before it can be restored into it, or stays chosen
     if (RV.history && RV.history.clear) RV.history.clear();
     if(RV.solve)RV.solve.restoreArchive(null,{silent:true});
+    if(RV.fourier)RV.fourier.reset();
     if(RV.layout)RV.layout.forgetRuns();
     pj.holdNotes=true;St.commitProject(pj);
     if(RV.absorption && RV.absorption.restoreUser)RV.absorption.restoreUser(doc.absorption || null);

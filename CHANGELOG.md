@@ -2,6 +2,14 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 4.0.2 - 24 December 2026
+
+Two corrections to 4.0.0. The project format is the same.
+
+1. **Fourier map and Set.** Set of any run in History removed the Fourier map, also when Set brought back its deleted phase, although point 3 of 4.0.0 says that the map comes back then. The map now stays. It is cleared only when a project is opened.
+2. **Space-group test in the PDF.** The report made from Plots left out the space-group test, without a message, when the fit that it reports did not hold the tested phase: for example a test of a phase in one dataset, and then a fit of another dataset without that phase. The structure part of the report is now always that of the project as it is. The test of a deleted phase is not in the report, also when the reported fit still holds that phase.
+3. **Validation.** The pages `fourier` and `structure-runs` check both points and fail on 4.0.1.
+
 ## 4.0.1 - 24 December 2026
 
 A correction to 4.0.0. The project format is the same.
