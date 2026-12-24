@@ -849,11 +849,11 @@ function swCorrelationLeverage(groupMeta, groups, stride, nGroups) {
  *
  * @param {Object} restraints from buildRestraintTables: { rules, nRules }
  * @param {Array}  sites      the candidate's sites, [{ elementIdx, w }]
- * @returns {{count:number, detail:Array}}
+ * @returns {number}
  */
 function swRestraintObservations(restraints, sites) {
     const rules = (restraints && restraints.rules) || [];
-    if (!rules.length || !sites || !sites.length) return { count: 0, detail: [] };
+    if (!rules.length || !sites || !sites.length) return 0;
 
     // Independent sites per element type, which is what a rule applies to once.
     const perType = new Map();
@@ -863,7 +863,6 @@ function swRestraintObservations(restraints, sites) {
     }
 
     let count = 0;
-    const detail = [];
     for (const r of rules) {
         // [aType, bType, dmin, dmax, count, mode]; mode 0 is the bare
         // nearest-neighbour form, which is one statement rather than r[4].
@@ -873,9 +872,8 @@ function swRestraintObservations(restraints, sites) {
         // a shell shape adds the 2n - 3 angles that fix n directions once their distances are set
         const per = ((mode !== 0 && want > 0) ? want : 1) + (r[6] > 0 && want >= 2 ? 2 * want - 3 : 0);
         count += per * nSites;
-        detail.push({ aType, bType: r[1], perSite: per, sites: nSites, total: per * nSites });
     }
-    return { count, detail };
+    return count;
 }
 
 /**
@@ -2419,9 +2417,8 @@ let needCurrentEval = true, firstEval = (wi === 0);
                                // from outside: both report a fitness that is not
                                // going up.
                                acceptRate, swapRate,
-                               // `best` is the run's best so far, so the trace
-                               // only ever climbs; `waveBest` is this wave's own.
-                               best: runBestFit, waveBest: best,
+                               // the run's best so far, so the trace only ever climbs
+                               best: runBestFit,
                                cc: runBestCC, active: ids.length,
                                assignment: bestA >= 0
                                    ? assignments[bestA].sites.map(x => `${x.element} ${x.w.multiplicity}${x.w.letter}`).join(', ')
@@ -2559,9 +2556,9 @@ let needCurrentEval = true, firstEval = (wi === 0);
                  // What this candidate's score actually rests on. Carried per
                  // candidate because nFreeParams is per candidate; nEff is a
                  // property of the data and is the same for all of them.
-                 nEff, nRestraints: restr.count, restraintDetail: restr.detail,
+                 nEff, nRestraints: restr,
                  obsPerParam: nFreeParams > 0
-                     ? (nEff + restr.count) / nFreeParams : Infinity };
+                     ? (nEff + restr) / nFreeParams : Infinity };
     });
 
     // ------------------------------------------------------------------

@@ -111,7 +111,7 @@ RV.results = (function () {
     return CELL.map(function(c){var source=cellSource(ph,c);return source ? (explicit?reportVal:val)(ds,ph.key+'.'+source,6) : (cell ? String(+cell[c].toFixed(6)) : '—');});
   }
 
-  // ---------------------------------------------------------------- the tab: parts mounted in the accordions of Solve
+  // ---------------------------------------------------------------- the tab: parts mounted in the accordions of each method
   /* render() builds the parts of the active calculation once ({summary, atoms, refl} HTML and the titles of their
      blocks); fill() puts them into every [data-res-part] host of the active layout (WPPF shows some of them twice:
      under charge flipping and under the Wyckoff search). Rietveld adds the 3D structure and the constraints. */
@@ -231,10 +231,8 @@ RV.results = (function () {
     });
     lay.querySelectorAll('[data-res-title]').forEach(function (t) { var k = t.getAttribute('data-res-title'); if (parts.titles[k] != null) t.textContent = parts.titles[k]; });
     if (S.calculation === 'rietveld' && (!RV.fitHistory || RV.fitHistory.viewing())) {
-      var ch = lay.querySelector('[data-res-part="constraints"]');
-      if (ch && RV.constraints) { var n = RV.constraints.renderSolve(ch), t = lay.querySelector('[data-res-title="constraints"]'); if (t) t.textContent = n ? n + (n === 1 ? ' relationship' : ' relationships') : 'none'; }
       renderStructure();
-    } else {lay.querySelectorAll('[data-res-part="constraints"],[data-res-part="structure"]').forEach(function(host){host.innerHTML='';});if(RV.rietveldStructure)RV.rietveldStructure.dispose();}
+    } else {lay.querySelectorAll('[data-res-part="structure"]').forEach(function(host){host.innerHTML='';});if(RV.rietveldStructure)RV.rietveldStructure.dispose();}
     lay.querySelectorAll('[data-res="hkl"]').forEach(function (b) { ui.able(b,list.some(function(d){return d.ints;})?'':'This run has no stored intensity uncertainties.'); });
   }
   // the 3D view of the Rietveld model, drawn only while its block is open
@@ -256,6 +254,7 @@ RV.results = (function () {
   function parameterStatus(ds,name,fitted) {
     var c=C.classify(name),ph=c.phase && St.phaseByKey(c.phase),target=S.parameterLinks.find(function(l){return l.target.datasetId===ds.id && l.target.name===name;});
     if(ph && !St.hasPhase(ds,ph))return 'Unused: phase absent';
+    if(ph && S.disabledPhases.includes(ph.key))return 'Unused: phase excluded in Method';
     if(ph && !C.methodAllows(ph.method,c.kind))return 'Unused by '+C.METHOD_LABELS[ph.method];
     if(c.kind==='bkg' && (ds.inst.bkgType!=='cheb' || c.index>=ds.inst.bkgN) || c.kind==='bga' && (ds.inst.bkgType!=='spline' || c.index>=ds.inst.bkgX.length))return 'Unused: other background model';
     if(ph && c.kind==='profile' && St.profileNames(ph).indexOf(c.comp)<0)return 'Unused: other profile model';
@@ -300,7 +299,7 @@ RV.results = (function () {
       if(st && st.pt){field('PT backend',st.pt.backend || 'cpu');field('PT replicas / sweeps / seed',st.pt.chains+' / '+st.pt.sweeps+' / '+st.pt.seed);if(st.pt.fallbackReason)field('CPU fallback reason',st.pt.fallbackReason);}
       var warnings=[].concat(st && st.constraintWarnings || [],st && st.fitWarnings || []);
       if(warnings.length){L.push('','### Fit diagnostics');warnings.forEach(function(w){L.push('- '+w);});}
-      L.push('','### Instrument and geometry');field('Instrument profile',C.PROFILE_LABELS[i.resolutionType || 'tch_aniso']);field('Radiation',i.radiation==='neutron'?'Neutrons':'X-rays');
+      L.push('','### Instrument and geometry');field('Instrument profile',C.PROFILE_LABELS[i.resolutionType]);field('Radiation',i.radiation==='neutron'?'Neutrons':'X-rays');
       field('Wavelength 1',i.lambda1+' A');if(i.lambda2>0 && i.ratio>0){field('Wavelength 2',i.lambda2+' A');field('Intensity ratio, line 2 / line 1',i.ratio);}
       field('Polarisation K',St.polK(i));field('Zero shift',reportVal(d,'zero')+' degrees; exp - calc');
       field('Displacement convention','Delta(2theta) = -(disp/1000) cos(theta), in radians');field('Transparency convention','Delta(2theta) = transp sin(2theta), in radians');
@@ -326,7 +325,7 @@ RV.results = (function () {
         if(ph.method==='rietveld'){field('Scale',reportVal(d,ph.key+'.scale'));field('Mass fraction',Number.isFinite(W[pi].w)?(100*W[pi].w).toFixed(3)+' wt%':'unavailable');field('R Bragg / R F',r?pct(r.RBragg)+'% / '+pct(r.RF)+'%':'unavailable');field('Preferred orientation','('+ph.poDir.join(' ')+'), r = '+reportVal(d,ph.key+'.po',5));}
         else L.push('Scale, mass fraction and structural R factors are not determined by this free-intensity method. Available retained atoms are included in the pdCIF export.');
         if(C.usesSeparatedProfile(ph)){var b=C.broadeningConfig(ph.broadening);field('Sample broadening','size: '+b.size+'; axis '+b.sizeAxis.join(' ')+'. Strain: '+b.strain+'; axis '+b.strainAxis.join(' '));}
-        field('Width units','U,V,W: cdeg^2; X,Y,Z: cdeg; size: nm; strain: ppm. All profile values and refinement states are listed in Parameters.');
+        field('Width units','U,V,W: cdeg^2; X,Y,Z: cdeg; size: nm; strain: ppm. All profile values and refinement states are listed in Datasets.');
         if(S.calculation==='rietveld' && ph.atoms.length){L.push('','Atomic sites (fractional coordinates; B in A^2):');table([['Atom','Scatterer','Site','x','y','z','Occupancy','B']].concat(ph.atoms.map(function(at){var pre=ph.key+'.'+at.label+'.';return [at.label,at.type,at.site.wyck+' '+at.site.expr.replace(/ /g,'')].concat(['x','y','z','occ','B'].map(function(c){return reportVal(d,pre+c,c==='occ'||c==='B'?4:6);}));})));}
         var rows=reflectionRows(d,pi);L.push('','### Reflections of '+ph.name+' in '+d.name+' - '+C.METHOD_LABELS[ph.method],
           'Reflections overlapping the fitted range: '+(rows.length-1)+'. Wavelength 1: '+i.lambda1+' A. d is in A; 2theta is in degrees; m is multiplicity.');
@@ -431,7 +430,7 @@ RV.results = (function () {
         }else L.push('# Atomless phase: no atomic coordinates have been invented.');
         if(ph.method==='rietveld' && S.calculation==='rietveld' && ph.constraints && ph.constraints.length)AtomicConstraints.normalizeAll(ph.constraints).forEach(function(c){L.push('# Atomic constraint ('+AtomicConstraints.label(c.kind)+'): '+AtomicConstraints.text(c));});
         Object.keys(issues).filter(function(n){return n.indexOf(pre)===0;}).forEach(function(n){L.push('# Uncertainty unavailable for '+n+': '+issues[n]);});
-        L.push('# Instrument profile (dataset): '+C.PROFILE_LABELS[d.inst.resolutionType || 'tch_aniso']);
+        L.push('# Instrument profile (dataset): '+C.PROFILE_LABELS[d.inst.resolutionType]);
         L.push('# Sample broadening of '+ph.name);
         St.profileNames(ph).forEach(function(n){L.push('# '+n+' '+cifNumber(St.toDisplay(n,d.p[pre+n]))+(St.isSizeParam(n)?' nm':''));});
       });
@@ -463,7 +462,7 @@ RV.results = (function () {
     if (!ph.atoms.length) { ui.toast(ph.name + ' has no atoms: a cell and a space group alone are not a structure to save.', 'warn'); return; }
     var list = (ds ? [ds] : St.selected()).filter(function (d) { return St.hasPhase(d, ph); });
     if (!list.length) { ui.toast('No selected dataset holds ' + ph.name + ' right now.', 'warn'); return; }
-    var kind = ph.method === 'rietveld' && S.calculation === 'rietveld' ? 'fitted values' : 'current values, not fitted';
+    var kind = S.calculation === 'rietveld' && list.every(function (d) { return d.stats && d.stats.ok; }) ? 'fitted values' : 'current values, not fitted';
     ui.download('structure_' + String(ph.name).replace(/[^\w.-]+/g, '_') + '_' + ui.fileStamp() + '.cif', cifText(list, false, ph.key), 'chemical/x-cif');
     ui.toast('Saved ' + ph.name + ' (' + kind + ') as a CIF: cell, space group, symmetry operations and atoms.', 'ok');
   }
@@ -477,7 +476,7 @@ RV.results = (function () {
       if(sources.length===1)RV.solve.saveHkl(sources[0].I);else ui.prompt('Save HKL from this run',[{key:'source',label:'Dataset and phase',type:'select',value:'0',options:sources.map(function(s,i){return [String(i),s.label];})}],'Save HKL').then(function(v){if(v)RV.solve.saveHkl(sources[+v.source].I);});return;
     }
     var stamp = ui.fileStamp();
-    if(kind==='cif' || kind==='pdcif'){ui.download(S.calculation+'_results_'+stamp+'.'+(kind==='cif'?'cif':'pdcif'),cifText(list,kind==='pdcif'),'chemical/x-cif');return;}
+    if(kind==='pdcif'){ui.download(S.calculation+'_results_'+stamp+'.pdcif',cifText(list,true),'chemical/x-cif');return;}
     if (kind === 'save') { ui.download(S.calculation + '_results_' + stamp + '.txt', reportText(list)); ui.toast('Saved the results of ' + plural(list.length, 'dataset') + '.', 'ok'); }
     else if (kind === 'refl') { ui.download(S.calculation + '_reflections_' + stamp + '.txt', reflText(list)); ui.toast('Saved the reflections of ' + plural(list.length, 'dataset') + '.', 'ok'); }
     else if (kind === 'calc') { ui.download(S.calculation + '_patterns_' + stamp + '.txt', calcText(list)); ui.toast('Saved the observed and calculated patterns of ' + plural(list.length, 'dataset') + '.', 'ok'); }
@@ -486,7 +485,7 @@ RV.results = (function () {
   function init() {
     $('#calculation-body').addEventListener('click', function (e) { var b = e.target.closest('[data-res]'); if (b) save(b.getAttribute('data-res')); });
     RV.bus.on('acc', function (k) { if (k === 'rietveld-structure') renderStructure(); });
-    ['stats', 'selection', 'params', 'phaseStyle', 'phases', 'phaseSel', 'datasets', 'data', 'tables', 'calculation', 'extraction','fitHistory'].forEach(function (ev) { RV.bus.on(ev, refresh); });
+    ['stats', 'selection', 'params', 'phaseStyle', 'phases', 'phaseSel', 'datasets', 'data', 'tables', 'calculation','fitHistory'].forEach(function (ev) { RV.bus.on(ev, refresh); });
     RV.bus.on('tab', function (t) { if (t === 'solve' && dirty) render(); });
   }
   return { init: init, render: render, fill: fill, save: save, savePhaseCif: savePhaseCif, constraintsText: constraintsText, reportText: reportText, globalSummaries: globalSummaries, globalReportText: globalReportText, reflText: reflText, weights: weights, reflOf: reflOf, statsOf: statsOf, cifText:cifText };

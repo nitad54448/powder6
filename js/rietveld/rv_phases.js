@@ -6,15 +6,12 @@ RV.phasesTab = (function () {
   var DEC = { cell: 6, x: 6, y: 6, z: 6, occ: 4, B: 4 };
   function $(s) { return document.querySelector(s); }
   // Phase edits change the starting model, never an existing dataset instance.
-  function srcDs() { return null; }
-  function src() { var d = srcDs(), ph = St.currentPhase(); return d ? d.p : ph ? ph.v : {}; }
-  function srcEsd() { var d = srcDs(); return d ? d.esd || {} : {}; }
-  function setNumeric(ph,name,value) { var d=srcDs(); return St.setParam(name,value,d ? [d] : [],!d); }
+  function setNumeric(name,value) { return St.setParam(name,value,[],true); }
   function fmtNum(v, dec) { return Number.isFinite(v) ? String(+v.toFixed(dec)) : ''; }
   function fmtCount(n) { var r = Math.round(n); return Math.abs(n - r) < 1e-6 ? (r === 1 ? '' : String(r)) : String(+n.toFixed(3)); }
 
   // cell volume, content, mass and density of a phase with the values v
-  function content(ph, v, atoms) {
+  function content(ph, v, atoms) {   // atoms: the values of the atoms when they are not among v
     atoms = atoms || v;
     var cell = St.cellOf(ph, v), counts = {}, order = [], mass = 0, missing = [];
     ph.atoms.forEach(function (at) {
@@ -113,7 +110,7 @@ RV.phasesTab = (function () {
               (b[kind] === 'uniaxial' ? '<small>Reciprocal-space axis (h k l)</small><input data-ph="'+kind+'Axis" value="'+b[kind+'Axis'].join(' ')+'" aria-label="'+kind+' axis">' : '') + '</div>';
           }).join('') : '') +
           '<label>Preferred orientation</label><div><span class="hkl">' + [0, 1, 2].map(function (i) { return '<input class="num" data-ph="po' + i + '" value="' + ph.poDir[i] + '" inputmode="decimal" autocomplete="off" aria-label="' + 'hkl'.charAt(i) + ' of the orientation direction">'; }).join('') +
-          '</span><small>March–Dollase along this direction; PO r = 1 (Parameters) is no orientation.</small></div>' +
+          '</span><small>March–Dollase along this direction; PO r = 1 (Datasets) is no orientation.</small></div>' +
         '</div></section>' +
         '<section class="pblock"><h2>Cell</h2><div class="cell-grid">' + CELL.map(function (c) {
           var on = cps.indexOf(c) >= 0;
@@ -122,7 +119,7 @@ RV.phasesTab = (function () {
         }).join('') + '</div><dl class="cell-info" id="ph-cell-info"></dl></section>' +
       '</div>' +
       '<details class="acc atoms-block" data-acc="phase-atoms-' + esc(ph.key) + '"' + RV.acc.attr('phase-atoms-'+ph.key,true) + '><summary><span class="acc-t">Atoms</span><span class="acc-s" id="ph-atoms-n"></span></summary><div class="acc-body">' +
-        '<p class="hint" id="ph-atom-src"></p>' +
+        '<p class="hint">Atomic starting model. Rietveld uses the atoms; Le Bail and WPPF use the cell and space group.</p>' +
         '<div class="table-wrap"><table class="grid atoms"><thead><tr><th>Label</th><th>Scatterer</th><th>x</th><th>y</th><th>z</th><th>Occ.</th><th>B /Å²</th>' +
         '<th title="Wyckoff position (multiplicity and letter) and the coordinates it allows">Site</th><th></th></tr></thead><tbody id="ph-atoms">' +
         (ph.atoms.map(atomRow).join('') || '<tr><td colspan="9" class="hint">No atoms: Le Bail and WPPF use the cell and space group. Add atoms or import a CIF for Rietveld.</td></tr>') +
@@ -131,7 +128,7 @@ RV.phasesTab = (function () {
       '<details class="acc" data-acc="phase-structure"' + RV.acc.attr('phase-structure') + '><summary><span class="acc-t">Structure</span><span class="acc-s">picture, coordination and distances</span></summary>' +
         '<div class="acc-body"><p class="buttons"><label>Model <select id="ph-struct-src" aria-label="Atomic model shown"></select></label></p><div id="ph-struct"></div></div></details>' +
       (ph.atoms.length ? '<section class="pblock constraints-block"><h2>Constraints <span class="sub" id="ph-ac-n"></span></h2>' +
-        '<p class="hint">GSAS-II relationships between the atomic parameters of ' + esc(ph.name) + ': hold, equivalence and constraint equation. Rietveld applies them exactly in every dataset' + (ph.method === 'rietveld' ? '' : '; ' + esc(ph.name) + ' is fitted by ' + esc(C.METHOD_LABELS[ph.method]) + ' now, so they are kept but unused') + '. Constrained parameters are marked in Parameters.</p>' +
+        '<p class="hint">GSAS-II relationships between the atomic parameters of ' + esc(ph.name) + ': hold, equivalence and constraint equation. Rietveld applies them exactly in every dataset' + (ph.method === 'rietveld' ? '' : '; ' + esc(ph.name) + ' is fitted by ' + esc(C.METHOD_LABELS[ph.method]) + ' now, so they are kept but unused') + '. Constrained parameters are marked in Datasets.</p>' +
         '<div id="ph-ac"></div></section>' : '') +
       (ph.atoms.length > 1 ? '<section class="pblock constraints-block"><h2>Restraints <span class="sub" id="ph-rs-n"></span></h2>' +
         '<p class="hint">Soft distance and angle restraints between atoms (the rules of the Wyckoff search, on atom labels), added to χ² by Rietveld' + (ph.method === 'rietveld' ? '' : '; ' + esc(ph.name) + ' is fitted by ' + esc(C.METHOD_LABELS[ph.method]) + ' now, so they are kept but unused') + '.</p>' +
@@ -150,28 +147,20 @@ RV.phasesTab = (function () {
   function values() {
     var ph = St.currentPhase();
     if (!ph || !$('#ph-sg')) return;
-    var s = src(), e = srcEsd(), act = document.activeElement, ds = srcDs(ph), list = St.selected(), n = list.filter(function (d) { return St.hasPhase(d, ph); }).length, k = ph.key + '.';
-    var atoms = ds ? St.atomicValues(ds) : s, inactive = !!ds && S.calculation !== 'rietveld';
-    function put(el, v, dec, esd) {
-      if (!el) return;
-      if (el !== act) { el.value = fmtNum(v, dec); el.classList.remove('invalid'); }
-      el.classList.toggle('has-esd', esd > 0);
-      if (el.dataset.tip == null) el.dataset.tip = el.title || '';
-      el.title = esd > 0 ? (el.dataset.tip ? el.dataset.tip + '. ' : '') + 'Standard uncertainty ' + ui.fmt(esd, 2) : el.dataset.tip;
-    }
-    $('#ph-atom-src').textContent = inactive ? 'Rietveld atomic model of '+ds.name+' · Unused by '+C.METHOD_LABELS[S.calculation]+'. Switch to Rietveld to edit or refine atomic values.' : ds ? 'Rietveld atomic model of '+ds.name+'. Atomic values are used and refined in Rietveld.' : 'Atomic starting model. Rietveld uses the atoms; Le Bail and WPPF use the cell and space group.';
+    var s = ph.v, act = document.activeElement, k = ph.key + '.';
+    function put(el, v, dec) { if (el && el !== act) { el.value = fmtNum(v, dec); el.classList.remove('invalid'); } }
     if (act !== $('#ph-sg')) { $('#ph-sg').value = ph.sg.symbol; $('#ph-sg').classList.remove('invalid'); }
     $('#ph-sg-info').textContent = 'No. ' + ph.sg.number + ', ' + ph.sg.system + (ph.sg.laue ? ', Laue class ' + ph.sg.laue : '') +
       (ph.sg.setting ? ', setting ' + ph.sg.setting : '') + ', ' + ph.ops.length + ' operators' + (ph.sg.hall ? ', Hall ' + ph.sg.hall : '');
     var cell = St.cellOf(ph, s);
-    CELL.forEach(function (c) { var el = $('#ph-c-' + c); put(el, cell ? cell[c] : s[k + c], DEC.cell, e[k + c]); });
-    var ct = content(ph, s, atoms);
+    CELL.forEach(function (c) { var el = $('#ph-c-' + c); put(el, cell ? cell[c] : s[k + c], DEC.cell); });
+    var ct = content(ph, s);
     $('#ph-cell-info').innerHTML = '<dt>Volume</dt><dd>' + (Number.isFinite(ct.V) ? ct.V.toFixed(3) + ' Å³' : '—') + '</dd>' +
       '<dt>Cell content</dt><dd>' + (esc(ct.formula) || '—') + '</dd>' +
       '<dt>Cell mass</dt><dd>' + (ct.mass > 0 ? ct.mass.toFixed(2) + ' g/mol' : '—') + '</dd>' +
       '<dt>Density</dt><dd>' + (ct.density > 0 ? ct.density.toFixed(4) + ' g/cm³' : '—') + (ct.missing.length ? ' <span class="why">(no atomic weight for ' + esc(ct.missing.join(', ')) + ')</span>' : '') + '</dd>';
     $('#ph-atoms-n').textContent = ph.atoms.length ? ph.atoms.length + (ph.atoms.length === 1 ? ' site' : ' sites') : '';
-    var rad = ds ? ds.inst.radiation : (St.first() || S.datasets[0] ? (St.first() || S.datasets[0]).inst.radiation : S.settings.inst.radiation);
+    var rad = ((St.first() || S.datasets[0] || S.settings).inst).radiation;
     document.querySelectorAll('#ph-atoms tr[data-atom]').forEach(function (tr) {
       var label = tr.getAttribute('data-atom'), at = ph.atoms.filter(function (a) { return a.label === label; })[0];
       if (!at) return;
@@ -179,12 +168,10 @@ RV.phasesTab = (function () {
       ['x', 'y', 'z'].forEach(function (c, i) {
         var el = tr.querySelector('[data-at="' + c + '"]'), role = St.coordRole(at.site, i);
         el.classList.toggle('linked', role !== 'free');
-        el.readOnly = inactive;
-        el.dataset.tip = inactive ? 'Rietveld atomic value; unused by '+C.METHOD_LABELS[S.calculation]+'.' : role === 'free' ? '' : (role === 'fixed' ? c + ' is fixed' : c + ' follows the free coordinates') + ' by site ' + at.site.wyck + ' (' + at.site.expr + '). ' + (ds ? 'This is a shared site definition; deselect datasets to move the atom off the site in the starting model.' : 'Type a value to move the atom off this site.');
-        put(el, atoms[pre + c], DEC[c], inactive ? null : e[pre + c]);
-        if(!inactive && ds && ds.stats && ds.stats.uncertaintyIssues && ds.stats.uncertaintyIssues[pre+c])el.title=ds.stats.uncertaintyIssues[pre+c];
+        el.title = role === 'free' ? '' : (role === 'fixed' ? c + ' is fixed' : c + ' follows the free coordinates') + ' by site ' + at.site.wyck + ' (' + at.site.expr + '). Type a value to move the atom off this site.';
+        put(el, s[pre + c], DEC[c]);
       });
-      ['occ','B'].forEach(function(comp){var el=tr.querySelector('[data-at="'+comp+'"]');el.readOnly=inactive;el.dataset.tip=inactive?'Rietveld atomic value; unused by '+C.METHOD_LABELS[S.calculation]+'.':'';put(el,atoms[pre+comp],DEC[comp],inactive?null:e[pre+comp]);});
+      ['occ','B'].forEach(function(comp){put(tr.querySelector('[data-at="'+comp+'"]'),s[pre+comp],DEC[comp]);});
       var ty = tr.querySelector('[data-at="type"]'), f = St.scatterer(at.type);
       if (ty !== act) ty.value = at.type;
       var miss = S.tables && (rad === 'neutron' ? !f.nlabel : !f.xray);
@@ -214,7 +201,6 @@ RV.phasesTab = (function () {
       ph.broadening = C.broadeningConfig(broad); St.phaseChanged(ph); return;
     }
     var f = el.getAttribute('data-ph'), v = el.value.trim();
-    if (f === 'color') { if (!/^#[0-9a-f]{6}$/i.test(v)) return; RV.history.take('phase colour'); ph.color = v; RV.bus.emit('phaseStyle'); return; }
     if (f === 'sg') {
       var sg = St.resolveSG(v);
       if (!sg) { bad(el, 'Space group not recognised: ' + v + '. Type a symbol (P 21/c, Fm-3m), a number or a Hall symbol.'); return; }
@@ -236,32 +222,26 @@ RV.phasesTab = (function () {
   function cellField(ph, el) {
     var c = el.getAttribute('data-cell'), v = ui.parseNum(el.value), name = ph.key + '.' + c;
     if (!(v > 0) || (!/^[abc]$/.test(c) && !(v < 180))) { bad(el, 'Not a valid ' + (/^[abc]$/.test(c) ? 'length' : 'angle') + ': ' + el.value + '.'); return; }
-    if (v === src()[name]) return;
+    if (v === ph.v[name]) return;
     RV.history.take('cell of ' + ph.name, { merge: 'cell ' + name });
-    setNumeric(ph,name,v);
+    setNumeric(name,v);
     ui.toast(ph.name + ': ' + CELL_LABEL[c] + ' = ' + v + (/^[abc]$/.test(c) ? ' Å.' : '°.'), 'info', 'cell ' + name);
   }
-  function moveToSite(ph, at, site) {
-    var pre = ph.key + '.' + at.label + '.', pos = site.pos;
-    at.site = site;
-    ph.v[pre + 'x'] = pos[0]; ph.v[pre + 'y'] = pos[1]; ph.v[pre + 'z'] = pos[2];
-    St.phaseChanged(ph);
-  }
   function coordField(ph, at, comp, v) {
-    var i = 'xyz'.indexOf(comp), pre = ph.key + '.' + at.label + '.', s = src(), role = St.coordRole(at.site, i);
+    var i = 'xyz'.indexOf(comp), pre = ph.key + '.' + at.label + '.', s = ph.v, role = St.coordRole(at.site, i);
     var xyz = [s[pre + 'x'], s[pre + 'y'], s[pre + 'z']];
     if (xyz[i] === v) return;
     xyz[i] = v;
     var cell = St.cellOf(ph, s), pos = role === 'free' ? C.sitePosition(at.site, xyz) : xyz, site = St.siteOf(ph, pos, cell);
     RV.history.take('position of ' + at.label);
     if (role === 'free' && site.stab === at.site.stab) {
-      if(setNumeric(ph,pre + comp,v)===false)return;
+      if(setNumeric(pre + comp,v)===false)return;
       ui.toast(at.label + ': ' + comp + ' = ' + v + '.', 'info');
       return;
     }
-    if (srcDs()) { ui.toast('This move changes the shared Wyckoff-site definition. Deselect datasets to edit that shared definition.', 'warn'); values(); return; }
-    moveToSite(ph, at, site);
-    ui.toast(at.label + ' is now on ' + site.wyck + ' (' + site.expr + ')' + (site.free.length ? ', free: ' + site.free.map(function (f) { return 'xyz'.charAt(f); }).join(', ') : ', no free coordinate') + '.', 'info');
+    var held = St.moveAtom(ph, at, site);
+    ui.toast(at.label + ' is now on ' + site.wyck + ' (' + site.expr + ')' + (site.free.length ? ', free: ' + site.free.map(function (f) { return 'xyz'.charAt(f); }).join(', ') : ', no free coordinate') +
+      (held.length ? '. It moved in ' + (held.length === 1 ? held[0].name : 'the ' + held.length + ' datasets of ' + ph.name) + ' too, because all have the same site: fit again.' : '.'), held.length ? 'warn' : 'info');
   }
   function atomField(ph, label, el) {
     var at = ph.atoms.filter(function (a) { return a.label === label; })[0], f = el.getAttribute('data-at'), raw = el.value.trim();
@@ -280,14 +260,13 @@ RV.phasesTab = (function () {
       var fallback=S.tables && sc.xray && /\d[+-]$|[+-]\d+$/.test(raw) && sc.xlabel===St.elementOf(raw);
       ui.toast(at.label + ' requests ' + raw + (S.tables && !sc.xray ? ', which is not in the X-ray table' : fallback ? '; the loaded table has no ionic entry, so X-rays use neutral '+sc.xlabel : sc.xray ? '; X-rays use '+sc.xlabel : '') + '.', S.tables && (!sc.xray || fallback) ? 'warn' : 'info');
     } else {
-      if (srcDs() && S.calculation !== 'rietveld') { ui.toast('Switch to Rietveld to edit atomic values. They are unused by '+C.METHOD_LABELS[S.calculation]+'.','info'); values(); return; }
       var v = ui.parseNum(raw);
       if (!Number.isFinite(v)) { bad(el, 'Not a number: ' + raw + '.'); return; }
       if ('xyz'.indexOf(f) >= 0) { coordField(ph, at, f, v); return; }
       var name = ph.key + '.' + at.label + '.' + f;
-      if (v === src()[name]) return;
+      if (v === ph.v[name]) return;
       RV.history.take(f + ' of ' + at.label, { merge: 'atom ' + name });
-      if(setNumeric(ph,name,v)===false)return;
+      if(setNumeric(name,v)===false)return;
       ui.toast(at.label + ': ' + (f === 'occ' ? 'occupancy' : 'B') + ' = ' + v + (f === 'B' ? ' Å².' : '.'), 'info', 'atom ' + name);
     }
   }
@@ -315,8 +294,6 @@ RV.phasesTab = (function () {
     RV.history.take('edit phase '+ph.name);ph.name=name;ph.color=color;RV.bus.emit('phases');RV.bus.emit('phaseStyle');
   }
   function onClick(e) {
-    var chip = e.target.closest('.chip[data-key]');
-    if (chip) { St.selectPhase(chip.getAttribute('data-key')); return; }
     var b = e.target.closest('[data-act]');
     if (!b) return;
     var a = b.getAttribute('data-act'), ph = St.currentPhase();
@@ -326,18 +303,15 @@ RV.phasesTab = (function () {
     else if (a === 'atom') RV.cmd.addAtom();
     else if (a === 'atoms-cif') RV.cmd.atomsFromCif();
     else if (a === 'fragment') RV.cmd.fragment();
-    else if (a === 'rename-phase' && ph && !busy()) renamePhase(ph);
     else if (a === 'sg-browse' && ph && !busy()) openBrowser(ph);
     else if (a === 'sg-convert' && ph && !busy()) convertDialog(ph);
-    else if (a === 'preset-load' && ph && !busy()) {RV.app.showTab('datasets');RV.cmd.loadPreset();}
-    else if (a === 'preset-save' && ph) RV.cmd.savePreset();
     else if (a === 'model-to-datasets' && ph && !busy()) modelToDatasets(ph);
     else if (a === 'model-from-dataset' && ph && !busy()) modelFromDataset(ph);
     else if (a === 'del-atom' && ph && !busy()) {
       var label = b.closest('tr').getAttribute('data-atom');
       RV.history.take('deleting atom ' + label);
-      var switched = St.removeAtom(ph, label);
-      ui.toast('Atom ' + label + ' deleted from ' + ph.name + '.' + (switched ? ' It was the last one: ' + ph.name + ' is now fitted by Le Bail.' : ''), switched ? 'warn' : 'info');
+      St.removeAtom(ph, label);
+      ui.toast('Atom ' + label + ' deleted from ' + ph.name + '.', 'info');
     }
   }
 
@@ -493,9 +467,9 @@ RV.phasesTab = (function () {
     var r = St.convertPhase(ph, plan.sg, plan.conv, plan.t.P, plan.t.p);
     var msg = ph.name + ' converted from ' + from + ' to ' + St.sgText(plan.sg) + ' (a′, b′, c′ = ' + SGConvert.formatBasis(plan.t.P) + '; origin ' + SGConvert.formatShift(plan.t.p) + '): ' +
       ph.atoms.length + ' site' + (ph.atoms.length === 1 ? '' : 's') + ', ' + (r.datasets ? r.datasets + ' dataset' + (r.datasets === 1 ? '' : 's') + (r.banks ? ' and ' + r.banks + ' saved calculation' + (r.banks === 1 ? '' : 's') : '') + ' converted' : 'starting model converted') +
-      (r.constraintsDropped ? '; ' + r.constraintsDropped + ' atomic constraint(s) removed' : '') + (r.linksDropped ? '; ' + r.linksDropped + ' parameter link(s) to the old atoms removed' : '') + '.' +
+      (r.constraintsDropped ? '; ' + r.constraintsDropped + ' atomic constraint(s) removed' : '') + (r.linksDropped ? '; ' + r.linksDropped + ' parameter link(s) to the old cell or atoms removed' : '') + (r.limitsDropped ? '; ' + r.limitsDropped + ' limit(s) of the old cell or atoms removed' : '') + '.' +
       (plan.model.dataset ? ' The starting model now uses ' + plan.model.name + '.' : '') + ' Fit again.';
-    ui.toast(msg, r.constraintsDropped || r.linksDropped ? 'warn' : 'ok');
+    ui.toast(msg, r.constraintsDropped || r.linksDropped || r.limitsDropped ? 'warn' : 'ok');
   }
 
   // ---------------------------------------------------------------- missed symmetry (as ADDSYM in PLATON), handed to Convert
@@ -798,7 +772,7 @@ RV.phasesTab = (function () {
   }
   async function modelToDatasets(ph) {
     var held = St.holdersOf(ph);
-    if (!held.length) { ui.toast(ph.name + ' is in no dataset: assign it first (Used in datasets).', 'warn'); return; }
+    if (!held.length) { ui.toast(ph.name + ' is in no dataset: assign it first (Phases… in Datasets).', 'warn'); return; }
     var key = ph.key, v = await ui.prompt('Starting model of ' + ph.name + ' → datasets', [
       { key: 'targets', label: 'Datasets', type: 'select', value: 'all', options: [['all', 'Every dataset holding ' + ph.name + ' (' + held.length + ')']].concat(held.map(function (d) { return [String(d.id), d.name]; })) },
       { key: 'cell', label: 'Cell', type: 'checkbox', value: true },

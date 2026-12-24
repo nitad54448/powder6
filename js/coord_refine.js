@@ -259,7 +259,7 @@ function crStructureFactor(h, k, l, atoms, fOf, nSites, grad) {
  *   overallB   isotropic B, applied on the MODEL side as exp(-B s^2 / 4)
  *   maxIter, overlapTol, maxStep
  *
- * @returns { sites, R, Rstart, chi2, chi2Start, iterations, converged, scale,
+ * @returns { sites, R, Rstart, chi2, iterations, converged, scale,
  *            shifts }  shifts is the fractional distance each site moved.
  */
 function refineCoordinatesAgainstWppf(o) {
@@ -507,7 +507,7 @@ if (nObsUsed <= nFree + 1) {
     let Ical = evaluate(cur, null);
     let scale = bestScale(Ical);
     let chi = chiOf(Ical, scale);
-    const chi2Start = chi, Rstart = rOf(Ical, scale);
+    const Rstart = rOf(Ical, scale);
 
     let lambda = opt.lambda0, iter = 0, steps = 0, converged = false;
     const J = new Float64Array(groups.length * nP);
@@ -639,16 +639,15 @@ if (nObsUsed <= nFree + 1) {
     return {
         sites: cur.map(s => ({ ...s })),
         scale,
-        chi2: chi, chi2Start,
+        chi2: chi,
         R: rOf(Ical, scale), Rstart,
         // So the caller can say wR rather than R, and say what it was weighted
         // on. A residual whose weighting is unstated is not interpretable.
         weighted: true,
-        nSigmaWeighted, nGroupsTotal: groups.length,
+        nSigmaWeighted,
         iterations: steps, converged,
         nObs: nObsUsed,
         nParams: nFree,        // free coordinates, after the Wyckoff constraints
-        nAmbient: nP,          // 3N, the space the normal equations live in
         shifts
     };
 }

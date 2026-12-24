@@ -1,4 +1,4 @@
-/* Dataset and phase navigation, numerical calculation parameters, Solve setup and Settings. */
+/* Dataset and phase navigation, numerical calculation parameters, Method setup and Settings. */
 RV.panels = (function () {
   'use strict';
   var S = RV.state.S, St = RV.state, ui = RV.ui, esc = ui.esc, C = RVCore, editing = null, dsList = null, phList = null, dragId = null, cursor = null;
@@ -292,7 +292,7 @@ RV.panels = (function () {
         (cifPhase ? '<button type="button" class="mini" data-phase-cif="' + esc(cifPhase.key) + '"' + dis + ' title="Save the cell, space group and atoms of ' + esc(cifPhase.name) + ' from the values of this dataset as a CIF">Save CIF…</button>' : '') +
         (g.key==='exclusions'?'':'<input type="checkbox" class="pg-fit"' + dis + ' aria-label="Fit all of ' + esc(g.title + ', ' + g.sub) + '">')+'</div>';
       if(g.key==='exclusions')return header+'<div class="pg-rows" id="dataset-exclusions"'+(closed?' hidden':'')+'>'+zoneRows(ds,dis)+'<p class="buttons"><button type="button" id="ds-excl"'+dis+'>Add zone</button></p></div>';
-      var type=ds.inst.resolutionType || 'tch_aniso';if(type==='gsas_cw')type='tch_aniso';
+      var type=ds.inst.resolutionType;
       var instrument=g.key==='resolution'?'<label class="instrument-profile">Profile <select data-instrument-profile data-dataset-id="'+ds.id+'"'+dis+'>'+C.INSTRUMENT_PROFILE_TYPES.map(function(t){return '<option value="'+t+'"'+(t===type?' selected':'')+'>'+esc(C.PROFILE_LABELS[t])+'</option>';}).join('')+'</select></label>':'';
       return header+'<div class="pg-rows"' + (closed ? ' hidden' : '') + '>'+instrument + (anchors ? '<p class="hint">X is 2θ in degrees and stays fixed during refinement. Y is background intensity; tick its checkbox to refine it. × removes an anchor.</p><div class="anchor-head" aria-hidden="true"><span>Anchor</span><span>2θ (°)</span><span>Intensity</span><span></span><span></span><span class="hd-pl"></span><span>Fit</span></div>' : '') + g.rows.map(function (p) {
           var k=anchors?+p.name.slice(3):-1;
@@ -421,7 +421,7 @@ RV.panels = (function () {
       var se = row.querySelector('.ps'), e = ds.esd ? ds.esd[n] : undefined;
       if (Number.isFinite(e) && e > 0) { se.textContent = '±' + fmtEsd(St.toDisplay(n,e)); se.title = 'Standard uncertainty, from the last fit'; se.className = 'ps'; }
       else if(ds.stats && ds.stats.uncertaintyIssues && ds.stats.uncertaintyIssues[n]) {se.textContent='no s.u.';se.title=ds.stats.uncertaintyIssues[n];se.className='ps lim';}
-      else if (ds.stats && fit && atLimit(n, v)) { se.textContent = 'limit'; se.title = 'At its limit (' + limitText(n, v) + ', Settings): no uncertainty'; se.className = 'ps lim'; }
+      else if (ds.stats && fit && atLimit(n, v)) { se.textContent = 'limit'; se.title = 'At its limit (' + limitText(n, v) + '): no uncertainty'; se.className = 'ps lim'; }
       else { se.textContent = ''; se.title = ''; se.className = 'ps'; }
     });
     host.querySelectorAll('.cheb-points input, .cheb-points button').forEach(function(el){el.disabled=!!S.busy;});
@@ -453,7 +453,7 @@ RV.panels = (function () {
   function syncStep() {
     [['#param-prev', -1, 'Previous'], ['#param-next', 1, 'Next']].forEach(function (b) {
       var el = $(b[0]), nb = neighbour(b[1]);
-      if (nb) el.dataset.tip = b[2] + (nb.cycle ? ' selected dataset: ' : ' dataset: ') + nb.ds.name + ' (' + (nb.k + 1) + ' of ' + nb.n + (nb.cycle ? ' selected; the selection is kept)' : ')');
+      if (nb) el.dataset.tip = b[2] + ' dataset: ' + nb.ds.name + ' (' + (nb.k + 1) + ' of ' + nb.n + ')';
       ui.able(el, !S.datasets.length ? 'No data loaded yet.' : nb ? '' : b[1] < 0 ? 'This is the first dataset of the list.' : 'This is the last dataset of the list.');
     });
   }
@@ -643,7 +643,7 @@ RV.panels = (function () {
     renderParams();
   }
 
-  // ================================================================ Solve
+  // ================================================================ Method
   // What a fit of ds refines, grouped so it reads at a glance: [label, items] rows.
   function fitGroups(ds, list) {
     list = list || [ds];

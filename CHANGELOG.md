@@ -2,6 +2,38 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 6.1.0 - 24 December 2026
+
+Corrections from two reviews of the whole program, and code that nothing used any more is removed. The project format is the same: projects of 6.0.0 and 6.0.1 open as before.
+
+**Phases and their axes**
+
+1. **An atom put on another site** in Phases now moves in every dataset of the phase and with every method, because the site belongs to the phase. Before, the datasets kept the old coordinates with the new site, so their intensities were calculated with a wrong multiplicity. A message names the datasets, which need a new fit.
+2. **Set of a run made in other axes.** When a phase was converted to another setting after a fit, **Set** of that fit in History gave the phase its old axes, but the datasets and methods that the run does not hold kept the cell and atoms of the new ones. They are now converted too, and a message asks you to fit them again.
+3. **Convert to other axes** removes the limits and parameter links of the old cell, which held the wrong edges afterwards. Limits and links of deleted or replaced atoms are removed with every method, not only the one in use.
+4. **Converted there and back.** The space-group test, the solutions and the Fourier map stayed blocked when a phase was converted to another setting and back, because two axes had come back reversed. Axes that the symmetry of the group turns into each other are now taken as the same.
+5. **Fourier map.** With Le Bail or WPPF in use, the map took the atoms from an old copy. It now takes those of the Rietveld refinement of the dataset. Renaming the only atom no longer disables **Add atom…**.
+
+**Fits**
+
+6. **Linked parameters.** Datasets fitted one by one are now fitted in the order of their parameter links: first the source, then the datasets that follow it, with the value just found. Before, they started together, and a dataset could follow the old value. A dataset outside the fit that follows a changed value takes the new one, loses its results and is named in the message.
+7. **Data menu.** **Instrument…**, **Background…** and **Excluded regions of selected…** change all selected datasets. They changed only the one open in Datasets.
+8. **Copy from…** with only the ticks keeps the results of the other datasets.
+9. **Demo.** Loading the demo also resets the limits, sharing, parameter links and excluded phases of the work before it.
+
+**Results and exports**
+
+10. **GSAS-II export.** An instrument with a split pseudo-Voigt was exported with the default widths, or those of another profile used before. The export now has the mean of its left and right widths. The README of the export says so, and also that the mixing η of a split or simple pseudo-Voigt is not carried, because GSAS-II computes it. It names a phase that is excluded in Method, and such a phase is no longer added to the pattern.
+11. **Difference in σ** in the tooltip of the plot uses the weights of the fit. With unit weights it is not shown.
+12. **History** shows crystallite sizes in nm, as the panels do.
+13. **Labels.** The message after a CIF export says "fitted values" only for a Rietveld fit. A phase excluded in Method is marked so in the results. A report of a Fourier map names the intensities of that map.
+14. **Space-group test.** Leaving a field by a click on a group of the table no longer loses the click.
+
+**Removed**
+
+15. The file extension `.archive` (projects are `.project` files), the option `--legacy` of `scripts/cctbx_Harko_v1.py`, the `&phase` part of the command `method>>`, which had no effect, and functions, fields and styles without a use. The documentation no longer describes earlier versions of the panels.
+16. **Validation.** New tests in the Node suites `regressions` and `structure-runs` check points 1 to 4, 6, 8, 10 and 12, and the pages `fourier`, `solve-fixes` and `ui-interactions` check points 4, 5, 7, 9, 11 and 14.
+
 ## 6.0.1 - 24 December 2026
 
 Projects of earlier versions are no longer mentioned. What a project file holds does not change, and projects of 6.0.0 open as before.

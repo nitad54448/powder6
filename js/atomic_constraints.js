@@ -155,7 +155,7 @@ var AtomicConstraints = (function () {
   function values(phases, vals, datasets, prefer){return prepare({phases:phases,values:vals,datasets:datasets},prefer).values;}
 
   /* What each constrained parameter of a phase does in one dataset with its refine flags fit ({name: bool}):
-     {name: {role: 'held'|'independent'|'dependent'|'term', text}} for the Parameters panel. */
+     {name: {role: 'held'|'independent'|'dependent'|'term', text}} for the panels. */
   function sumInfo(ph,c,problem,values) {
     var names=c.atoms.map(function(a){return ph.key+'.'+a+'.'+c.component;}),lo=0,hi=0,free=0;
     names.forEach(function(n,i){var lim=limits(problem || {},n,(values || ph.v || {})[n]),m=c.mult[i];if(lim[1]>lim[0])free++;lo+=m>0?m*lim[0]:m*lim[1];hi+=m>0?m*lim[1]:m*lim[0];});

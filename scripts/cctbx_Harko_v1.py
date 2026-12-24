@@ -89,11 +89,8 @@
 #   python cctbx_Harko_v1.py --only 62,206   just those two, for testing
 #   python cctbx_Harko_v1.py --out ../app    write somewhere else
 #   python cctbx_Harko_v1.py --split         also sg/<n>.json and sg/index.json
-#   python cctbx_Harko_v1.py --legacy        also the old formatted monolith
 #   python cctbx_Harko_v1.py --pretty        indent the per-group files
 #
-# --- v6/v5 header retained below ---
-
 import json
 import os
 from collections import OrderedDict, defaultdict
@@ -915,10 +912,6 @@ def generate_all_space_groups(only=None):
 
 SCHEMA_VERSION = 8
 
-# Legacy monolithic file. Still fetched by sg_engine.js and refinement_worker.js
-# until those migrate to the sg/ folder, so it is written unless --no-legacy.
-LEGACY_OUTPUT_NAME = 'cctbx_space_groups_all_settings_v6.json'
-
 SG_DIR_NAME = 'sg'
 INDEX_NAME = 'index.json'
 
@@ -1025,9 +1018,8 @@ def write_database(sorted_data, out_dir, pretty=False, split=False):
     # One compact file with everything, alongside the split ones. The browser
     # needs the whole database in memory anyway (the picker lists all 230, and
     # the analysis paths are synchronous), so reassembling it from 230 requests
-    # is work for no benefit - the saving over the legacy monolith was never the
-    # splitting, it was dropping the indentation. The split files stay for any
-    # consumer that wants one group at a time.
+    # is work for no benefit. The split files are for a consumer that wants one
+    # group at a time.
     all_payload = OrderedDict([("schema_version", SCHEMA_VERSION),
                                ("generated_by", os.path.basename(__file__)),
                                ("space_groups", sorted_data)])
@@ -1133,8 +1125,6 @@ def parse_args():
                    help="indent the per-group files (about 50%% larger)")
     p.add_argument('--split', action='store_true',
                    help="also write sg/<n>.json and sg/index.json (nothing in Powder 6 reads them)")
-    p.add_argument('--legacy', action='store_true',
-                   help="also write the old formatted monolith cctbx_space_groups_all_settings_v6.json")
     p.add_argument('--no-check', action='store_true',
                    help="skip the group-closure verification (it is the slow part)")
     return p.parse_args()
@@ -1167,17 +1157,6 @@ def main():
 
     out_dir = resolve_output_dir(args.out)
     write_database(sorted_data, out_dir, pretty=args.pretty, split=args.split)
-
-    if args.legacy:
-        wrapper = OrderedDict()
-        wrapper["schema_version"] = SCHEMA_VERSION
-        wrapper["space_groups"] = sorted_data
-        legacy = os.path.join(out_dir, LEGACY_OUTPUT_NAME)
-        with open(legacy, 'w', encoding='utf-8') as f:
-            json.dump(wrapper, f, indent=2, ensure_ascii=False)
-        print(f"\nAlso wrote the old formatted monolith:")
-        print(f"  {legacy}  ({os.path.getsize(legacy)/1024/1024:.1f} MB)")
-        print("  Nothing in Powder 6 reads it; kept for older consumers only.")
 
     if not args.no_check:
         verify(sorted_data)

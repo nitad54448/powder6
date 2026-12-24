@@ -187,7 +187,6 @@ var MoleculeRules = (function () {
   }
 
   function dist(a, b) { return Math.hypot(a.xyz[0] - b.xyz[0], a.xyz[1] - b.xyz[1], a.xyz[2] - b.xyz[2]); }
-  function f3(x) { return x.toFixed(3); }
   function rules(atoms, opts) {
     opts = opts || {};
     var bondTol = opts.bondTol > 0 ? opts.bondTol : 0.03, angleTol = opts.angleTol > 0 ? opts.angleTol : 0.06, factor = opts.factor > 0 ? opts.factor : 1.2, only = opts.only || null;

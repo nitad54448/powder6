@@ -1,8 +1,8 @@
 # Powder 6
 
-Version **6.0.1**, 24 December 2026. See [corrections](CHANGELOG.md).
+Version **6.1.0**, 24 December 2026. See [corrections](CHANGELOG.md).
 
-Refine powder diffraction patterns in the browser. Several phases and several patterns in one session, each phase by **Rietveld**, **Le Bail** or **WPPF**, fitted individually or in one global fit, with **structure solution** from the extracted intensities. Everything runs locally; nothing is uploaded.
+Refine powder diffraction patterns in the browser. Several phases and several patterns in one session, by **Rietveld**, **Le Bail** or **WPPF**, fitted individually or in one global fit, with **structure solution** from the extracted intensities. Everything runs locally; nothing is uploaded.
 
 Full documentation: [`Powder6_documentation.html`](Powder6_documentation.html): methods, the instrument and Lorentz-polarisation model, peak shapes, every kind of constraint (cell, special positions, atomic constraints, limits, sharing), uncertainties, structure solution, and where Powder 6 differs from Powder 5.
 
@@ -79,8 +79,6 @@ Supporting files loaded locally. Without them the program still starts, but lose
 | `absorption.json` | automatic elemental attenuation estimates are unavailable; restore the file beside index.html and reload |
 | `scatters/anomalous_chantler.json` | enabled anomalous scattering cannot be calculated; restore the file or disable the correction for comparison |
 
-Profile fitting corrections in 2.45.1 include cross-dataset link derivatives, integrated-intensity covariance, joint extraction after global fits, independent doublet positions and radiation weights, reflection coverage and HKL identity, strain validity and constrained convergence. Refit older calculations before comparing residuals or using their intensity uncertainties: corrected doublet profiles and newly included peak tails can change fitted values. See [corrections](CHANGELOG.md).
-
 Phase and dataset lists separate inspection from editing: click a name to inspect it, or Edit to change its name and colour. Dataset checkboxes control inclusion in plots and fitting.
 
 ## Typical workflow
@@ -151,7 +149,7 @@ Each method's results show one completed run, with a selector for previous runs.
 
 Set and Keep are independent: use both to restore a run and retain it for later. Automatic pruning keeps the 20 most recent unkept fits of each method, within 100 MB for all fits (both can be changed in Settings). Charge-flipping runs and Wyckoff runs each have their own quota, the same number within half that size, so structure searches never push out fits. The current fit of each method, the last run of each kind of search and the run of the solution you work on (after Set, that can be an older one) are never removed. Delete asks for confirmation (Ctrl+Z undoes it). History shows every detail of the chosen run and can be saved as JSON (with observations) or as a text report; it is read back only as part of a project. Undo keeps 40 recent editing states in memory and shares observation/result arrays; it does not delete the charge-flipping and Wyckoff runs, or the kept fits, made since the undone edit. Undoing Set of a structure run brings back the solution that was there before.
 
-Projects are compressed archives saved as `.project`; a file named `.archive` and any zip holding `project.json` open too. Observation columns, the precision matrix of each WPPF extraction and the density map of charge flipping are binary entries, with JSON model and history metadata; each extraction is stored once, and the structure solutions made from it refer to it. The limits on the size of a project are checked when it is saved, so a saved project can be opened again. The project is made before the file is chosen, because the browser empties an existing file as soon as it is chosen: when the project cannot be made, no file is touched. A project that takes more than a few seconds to make asks for one more click before the file dialog.
+Projects are compressed archives saved as `.project`; any zip holding `project.json` opens too. Observation columns, the precision matrix of each WPPF extraction and the density map of charge flipping are binary entries, with JSON model and history metadata; each extraction is stored once, and the structure solutions made from it refer to it. The limits on the size of a project are checked when it is saved, so a saved project can be opened again. The project is made before the file is chosen, because the browser empties an existing file as soon as it is chosen: when the project cannot be made, no file is touched. A project that takes more than a few seconds to make asks for one more click before the file dialog.
 
 Only project format 7 is read.
 

@@ -27,10 +27,6 @@ const CT_DEFAULTS = Object.freeze({
     // modulo one lattice translation, has no boundary to fall off.
     dedupeTolFrac: 1e-4,
     contactCutoffA: 3.6,        // neighbour list radius
-    // First coordination shell as a multiple of the SHORTEST contact. A flat
-    // radius counts whatever lies beyond the real polyhedron: at 3.2 A a
-    // sulfate sulfur came back nine-coordinate with a mean bond of 2.7 A.
-    shellFactor: 1.35,
     // Ceiling on how many shells of neighbouring cells will be enumerated.
     // ctShellRange() derives the real number from the cell and the cutoff; this
     // only stops a degenerate cell (a near-zero axis from a failed refinement)
@@ -306,7 +302,7 @@ function contactSummary(sites, symOps, orth, windows = [], options = {}) {
         }
 
         let violations = 0, worst = 0, floorBreaks = 0, closest = Infinity;
-        const nearest = [], counts = [], nearestN = [];
+        const nearest = [], counts = [];
         for (const p of refs) {
             let best = Infinity, inWindow = 0;
             // The N nearest partners, the same quantity the kernel charges on.
@@ -315,7 +311,6 @@ function contactSummary(sites, symOps, orth, windows = [], options = {}) {
             // identically to four at 4 A, and they are completely different
             // situations - one is a converged structure a tenth of an Angstrom
             // out, the other is noise.
-            const ds = [];
             for (const q of all) {
                 if (q.element.toUpperCase() !== B) continue;
                 const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
@@ -323,18 +318,12 @@ function contactSummary(sites, symOps, orth, windows = [], options = {}) {
                 const d = cartDistance(dx, dy, dz, orth);
                 if (d < 1e-4 && q.idx === p.idx) continue;   // the atom itself; another atom on the same point is a floor break
                 if (d < best) best = d;
-                ds.push(d);
                 if (dmin !== null && d < dmin - 1e-3) { floorBreaks++; closest = Math.min(closest, d); }
                 if ((dmin === null || d >= dmin) && (dmax === null || d <= dmax)) inWindow++;
             }
             if (best === Infinity) continue;
             nearest.push(best);
             counts.push(inWindow);
-            if (hasCount) {
-                ds.sort((x, y) => x - y);
-                const take = ds.slice(0, w.count);
-                if (take.length) nearestN.push(take.reduce((x, y) => x + y, 0) / take.length);
-            }
 
             let miss = 0;
             if (hasCount) {
@@ -356,15 +345,11 @@ function contactSummary(sites, symOps, orth, windows = [], options = {}) {
                       n: nearest.length, violations, worst, floorBreaks,
                       closest: Number.isFinite(closest) ? closest : null,
                       meanCount, counts,
-                      // Mean distance of the N nearest partners, averaged over
-                      // every A atom. This is the number that says HOW unmet.
-                      meanNearestN: nearestN.length
-                          ? nearestN.reduce((x, y) => x + y, 0) / nearestN.length : null,
                       mean: nearest.length ? nearest.reduce((x, y) => x + y, 0) / nearest.length : null });
     }
 
     return { shortest: Number.isFinite(shortest) ? shortest : null, shortestPair,
-             atomsInCell: inCell.length, checks,
+             checks,
              impossible, worstOverlap, impossiblePair,
              violations: checks.reduce((n, c) => n + (c.violations || 0), 0) };
 }

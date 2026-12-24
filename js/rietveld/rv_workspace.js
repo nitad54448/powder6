@@ -3,7 +3,6 @@ RV.workspace=(function(){
   'use strict';
   var St=RV.state,S=St.S,ui=RV.ui,esc=ui.esc,queued=0,datasetId=null;
   function $(q){return document.querySelector(q);}
-  function move(node,parent){if(node && parent)parent.appendChild(node);}
   function dataset(){return St.byId(datasetId) || St.first() || S.datasets[0] || null;}
   function inspectDataset(id){var d=St.byId(id);if(!d)return;datasetId=d.id;if(S.sel.has(d.id))St.setFocus(d.id);RV.bus.emit('datasetFocus',d.id);}
   function scopeOptions(){return [['selection','Selected datasets ('+S.sel.size+')'],['all','All datasets ('+S.datasets.length+')']];}
@@ -74,7 +73,7 @@ RV.workspace=(function(){
   function init(){
     var phaseHost=document.createElement('section');phaseHost.id='method-phase-controls';phaseHost.className='phase-controls';$('#method-refine-controls').prepend(phaseHost);
     // Parameters precedes Links; the latter is only shown when a link exists.
-    var limits=$('#dataset-limits-group') || ($('#dataset-limits-host') && $('#dataset-limits-host').closest('details')),links=$('#dataset-links-group');
+    var limits=$('#dataset-limits-group'),links=$('#dataset-links-group');
     if(limits && links && limits!==links && limits.nextElementSibling!==links)links.parentElement.insertBefore(limits,links);
     document.addEventListener('change',function(e){var el=e.target;if(el.id==='inspect-dataset'){St.setFocus(+el.value);return;}if(el.id==='plot-mode'){St.setSetting('plotMode',el.value);return;}if(S.busy)return;if(el.hasAttribute('data-anchor-x')){editAnchorX(el);return;}if(el.matches('[data-dataset-scope]') && el.value!=='selection')St.selectIds(targets(el.value).map(function(d){return d.id;}));});
     document.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-anchor-remove')){RV.cmd.removeAnchor(dataset(),+b.dataset.anchorRemove);return;}if(b.hasAttribute('data-zone-remove')){var zr=b.closest('[data-zone]').dataset.zone.split(':');RV.cmd.removeZone(dataset(),zr[0],+zr[1]);return;}if(b.id==='ds-excl'){RV.cmd.addZone();return;}if(b.hasAttribute('data-dataset-tab')){inspectDataset(+b.dataset.datasetTab);return;}if(b.dataset.inspectStep){inspectStep(+b.dataset.inspectStep);return;}if(S.busy)return;if(b.hasAttribute('data-workspace-undo'))RV.cmd.undo();else if(b.hasAttribute('data-edit-method'))RV.app.showTab('datasets');else if(b.dataset.openPhase){St.selectPhase(b.dataset.openPhase);RV.app.showTab('phases');}else if(b.dataset.phaseDataset){inspectDataset(+b.dataset.phaseDataset);RV.app.showTab('datasets');}else if(b.hasAttribute('data-phase-assign'))RV.cmd.phaseMap();else if(b.dataset.openSolution){RV.app.showTab('structure');RV.layout.structureResult(b.dataset.openSolution);var host=$('[data-acc="wppf-'+(b.dataset.openSolution==='cf'?'cf':'wy')+'"]');if(host){for(var node=host;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;host.scrollIntoView({block:'start'});}}});

@@ -1,4 +1,4 @@
-/*  The Solve tab: from the intensities of a WPPF phase to its structure, and back to the phase for a Rietveld fit.
+/*  The Structure tab: from the intensities of a WPPF phase to its structure, and back to the phase for a Rietveld fit.
  *
  *  1. Extract: the WPPF intensities of the phase in one dataset, at its current values, with their uncertainties (the
  *     parameters ticked in that dataset integrated out: the full Pawley normal matrix) and the precision block of the
@@ -45,7 +45,6 @@ RV.solve = (function () {
       var fits = function (v, d) { return typeof d === 'number' ? (typeof v === 'number' && isFinite(v)) || (typeof v === 'string' && Number.isFinite(ui.parseNum(v))) : typeof v === typeof d; };
       ['cf', 'wy'].forEach(function (g) { if (s[g] && typeof s[g] === 'object') Object.keys(o[g]).forEach(function (k) { if (fits(s[g][k], o[g][k])) o[g][k] = s[g][k]; }); });
     }
-    if (['sgt', 'cf', 'wy', 'st'].indexOf(o.tab) < 0) o.tab = 'sgt';
     return o;
   }
   // The formula unit, Z and the distance constraints describe the phase of a project: the project carries them, the
@@ -176,23 +175,15 @@ RV.solve = (function () {
     return gpuBudget;
   }
   // ---------------------------------------------------------------- space-group records and operators
-  /* The operators of a setting as powder5 hands them to its workers (powder5.html, getSymopsForSetting): the sym_ops of
-     sg/all.json, translations as exact rationals where the file has them. Also the fallback of wyckoff_report.js. */
+  /* The operators of the setting sg for the workers: the sym_ops of sg/all.json, translations as exact rationals. Also
+     what wyckoff_report.js takes for a structure that brings no operators. */
   function symopsFor(sg) {
     if (!sg || !globalThis.SG_DATABASE) return { error: 'The space-group database is not loaded.' };
     var entry = SG_DATABASE.space_groups && SG_DATABASE.space_groups[String(sg.number)];
     if (!entry) return { error: 'Space group ' + sg.number + ' is not in the database.' };
-    var usable = (entry.settings || []).filter(function (st) {
-      var sym = String((st && st.symbol) || '').replace(/\s+/g, '');
-      return !/:R$/i.test(sym) && String((st && st.hall) || '').indexOf('*') === -1;
-    });
-    var setting = usable.filter(function (st) { return sg.hall && st.hall === sg.hall; })[0] || usable.filter(function (st) { return sg.symbol && st.symbol === sg.symbol; })[0] || null;
+    var setting = entry.settings.filter(function (st) { return st.hall === sg.hall; })[0];
     if (!setting) return { error: 'No matching setting for space group ' + sg.number + ' (' + (sg.symbol || sg.hall || '?') + ') in the database.' };
-    var raw = setting.sym_ops || setting.symops;
-    if (!Array.isArray(raw) || !raw.length) return { error: 'The space-group database has no operators (sym_ops) for ' + (sg.symbol || sg.number) + '.' };
-    var symops = raw.map(function (op) {
-      return { r: op.r.map(Number), t: (op.t_num && op.t_den) ? op.t_num.map(function (n) { return Number(n) / Number(op.t_den); }) : op.t.map(Number), xyz: op.xyz || '' };
-    });
+    var symops = setting.sym_ops.map(function (op) { return { r: op.r, t: op.t_num.map(function (n) { return n / op.t_den; }), xyz: op.xyz }; });
     return { symops: symops, setting: setting, entry: entry };
   }
   if (typeof globalThis.getSymopsForSetting !== 'function') globalThis.getSymopsForSetting = symopsFor;
@@ -524,7 +515,7 @@ RV.solve = (function () {
      Set in History, can bring the phase back, and its number is never given to another one. */
   function shownTest() { return sgtPhase(SV.sgt) ? SV.sgt : null; }
   // Why no group of the test can be set: they are written in the axes that the phase had then. '' when one can.
-  function sgtIssue() { var T = shownTest(), why = T && !T.error ? St.axesIssue('test', sgtPhase(T), T, T.dsId) : ''; return why && why + ' Fit by WPPF and test again.'; }
+  function sgtIssue() { var T = shownTest(), why = T && !T.error ? St.axesIssue('test', sgtPhase(T), T, T.fitRec, T.dsId) : ''; return why && why + ' Fit by WPPF and test again.'; }
   // a group chosen in the table of the test sets the space group of the phase that was tested
   function useSetting(number, hall) {
     var ph = SV.sgt ? sgtPhase(SV.sgt) : St.phaseByKey(SV.ints ? SV.ints.phaseKey : SV.phaseKey);
@@ -1076,7 +1067,7 @@ RV.solve = (function () {
     if (S.busy) { ui.toast('A fit is running. Wait for it to finish or press Stop.', 'warn'); return; }
     var bad = st.sites.filter(function (s) { return S.tables && !St.scatterer(s.element).xray; }).map(function (s) { return s.element; });
     // in other axes the sites have no place in their own phase: they make a new one, with the cell of the solution
-    var moved = St.axesIssue('solution', ph, st.I, st.I.dsId), targets = S.phases.filter(function (p) { return p.sg.hall === st.I.sg.hall && !(moved && p === ph); });
+    var moved = St.axesIssue('solution', ph, st.I, st.I.sg, st.I.dsId), targets = S.phases.filter(function (p) { return p.sg.hall === st.I.sg.hall && !(moved && p === ph); });
     var transferFields = [
       { key: 'target', label: 'Destination', type: 'select', value: moved ? 'new' : ph.key, options: targets.map(function (p) { return [p.key, 'Attach to ' + p.name]; }).concat([['new', 'Create a new phase']]) },
       { key: 'name', label: 'New phase name', type: 'text', value: ph.name + ' solved', when: 'target:new' },
@@ -1098,7 +1089,7 @@ RV.solve = (function () {
     RV.history.take('atoms of ' + ph.name + ' from the ' + (src === 'cf' ? 'charge-flipping solution' : 'Wyckoff search'));
     if (res.target === 'new') {
       var sg = St.resolveSG(st.I.sg.number, st.I.sg.hall);
-      ph = St.makePhase({ name: res.name.trim() || ph.name + ' solved', sg: sg, cell: st.I.cell, atoms: atoms, method: 'wppf' });
+      ph = St.makePhase({ name: res.name.trim() || ph.name + ' solved', sg: sg, cell: st.I.cell, atoms: atoms });
       St.addPhase(ph, RV.workspace?RV.workspace.targets(res.targets).map(function(d){return d.id;}):st.I.dsId ? [st.I.dsId] : undefined);
     } else {
       ph = St.phaseByKey(res.target);
@@ -1109,10 +1100,10 @@ RV.solve = (function () {
     var toR = false;
     if (res.riet) {
       RV.app.calculation('rietveld', true);
-      toR = St.setMethod(ph, 'rietveld') || ph.method === 'rietveld';
+      toR = ph.method === 'rietveld';
     }
     St.selectPhase(ph.key);
-    ui.toast(ph.name + ': ' + plural(atoms.length, 'atom') + ' from the ' + st.label + (toR ? '; fitted by Rietveld now, scales estimated. Tick its scale and then the atoms (Solve, steps 1 and 4) and fit.' : '.'), 'ok');
+    ui.toast(ph.name + ': ' + plural(atoms.length, 'atom') + ' from the ' + st.label + (toR ? '; fitted by Rietveld now, scales estimated. Tick its scale and fit, then its atoms (Datasets) and fit again.' : '.'), 'ok');
     RV.app.showTab(res.riet?'method':'phases');
   }
 
@@ -1202,15 +1193,9 @@ RV.solve = (function () {
         (help ? '<button type="button" class="help-q acc-help" data-acc-help data-help="' + esc(help.text) + '" aria-label="' + esc(help.label || 'Help') + '">?</button>' : '') +
         '</summary><div class="acc-body">' + body + '</div></details>';
     }
-    // the results of the WPPF calculation (rv_results.js fills these hosts), under each solution method
-    function resultBlocks(k, withAtoms) {
-      return block(k + '-results', 'Results and quantitative analysis', '<div data-res-part="summary"></div>', false, 'data-res-title="summary"', 'sub') +
-        (withAtoms ? block(k + '-atoms', '<span data-res-title="atoms">Atoms</span>', '<div data-res-part="atoms"></div>', false, null, 'sub') : '') +
-        block(k + '-ints', '<span data-res-title="refl">Intensities</span>', '<div data-res-part="refl"></div>', false, null, 'sub');
-    }
     var RHO_HELP = 'With Z on Auto, every Z with a density in this window is searched.';
     var POLY_HELP = 'Percentage of trial moves that move a coordination shell as a unit: one centre of a counted rule (A B N dmin/dmax) with its nearest partners, shifted together, rotated about the centre, or snapped to one distance in the window and to the ideal shape of a shaped rule. ' +
-      '0 (default): single atoms only, the search as it was. 20–40 % helps isolated polyhedra on general positions (a simulated FeC6 octahedron was solved in every run instead of 2 of 5); it gains little when partners are shared between centres or sit on special positions (PbSO4 is solved either way). ' + WL.polyMoves[0] + '–' + WL.polyMoves[1] + ' %.';
+      '0 (default): single atoms only. 20–40 % helps isolated polyhedra on general positions (a simulated FeC6 octahedron was solved in every run instead of 2 of 5); it gains little when partners are shared between centres or sit on special positions (PbSO4 is solved either way). ' + WL.polyMoves[0] + '–' + WL.polyMoves[1] + ' %.';
     var CONSTRAINT_HELP = 'One per line: A B N dmin/dmax (N neighbours of B around each A), A B - dmin/ for a floor. End a counted line with a shape to restrain its angles too: tetrahedron, octahedron, square, triangle, linear, or tet, oct, sq, tri, lin, e.g. S O 4 1.40/1.60 tet. Up to ' + WL.maxRules + ' rules and ' + WL.maxCoordSlots + ' neighbours in all.';
     // Neither row carries a question mark of its own. The Wyckoff search states the formula help on the label and the
     // input, with the density hint; charge flipping states it in the question mark at the right of its title
@@ -1274,8 +1259,7 @@ RV.solve = (function () {
           '<button type="button" data-sv="density-reset" hidden>Reset view</button><button type="button" data-sv="density-png">Save PNG</button><button type="button" data-sv="density-map">Save map</button></div>' +
           '<canvas id="sv-density-canvas" class="density-canvas" aria-label="Charge-flipping electron-density isosurface. Drag to rotate and wheel to zoom."></canvas><p class="hint" id="sv-density-note"></p></section>', false, null, 'sub') +
         block('cf-sites', 'Sites', '<div id="sv-cf-sites"></div>', true, 'id="sv-cf-sites-n"', 'sub') +
-        structBlock('cf') +
-        resultBlocks('cf', false), false, 'id="sv-cf-sum"', null, { text: BLOCK_HELP.cf, label: 'About charge flipping' }) +
+        structBlock('cf'), false, 'id="sv-cf-sum"', null, { text: BLOCK_HELP.cf, label: 'About charge flipping' }) +
       block('wppf-wy', 'Wyckoff search',
           formulaRow('wy') +
           '<div class="form-grid sv-form">' +
@@ -1299,8 +1283,7 @@ RV.solve = (function () {
           '<div class="progress sv-prog" id="sv-wy-prog" hidden><div class="track"><i></i></div><span></span></div>' +
         block('wy-solution', 'Solution', '<div id="sv-wy-sol"></div>', true, null, 'sub') +
         block('wy-sites', 'Sites', '<div id="sv-wy-sites"></div>', true, null, 'sub') +
-        structBlock('wy') +
-        resultBlocks('wy', false), false, 'id="sv-wy-sum"', null, { text: BLOCK_HELP.wy, label: 'About the Wyckoff search' }) +
+        structBlock('wy'), false, 'id="sv-wy-sum"', null, { text: BLOCK_HELP.wy, label: 'About the Wyckoff search' }) +
       (RV.fourier ? RV.fourier.html(block) : '') +
       '<datalist id="sv-el-list"></datalist>';
     if(RV.layout)RV.layout.splitStructure(host);
@@ -1376,6 +1359,9 @@ RV.solve = (function () {
     var shown = recs.slice(0, max).map(function (r) { return chipOf(r, RV.sgtest.label(r), issue); }).join('');
     return shown + (recs.length > max ? ' <span class="sub">+' + (recs.length - max) + ' more</span>' : '');
   }
+  // After a value changed: the table is made again only when its reason is another. Leaving a field changes a value, and
+  // the button being pressed at that moment must stay in the page.
+  function syncSgtOut() { var old = $('#sv-sgt-old'); if ((old ? old.textContent : '') !== sgtIssue()) renderSgtOut(); }
   function renderSgtOut() {
     var el = $('#sv-sgt-out');
     if (!el) return;
@@ -1608,7 +1594,7 @@ RV.solve = (function () {
     if ((b = t.closest('[data-sgset]'))) { var p = b.getAttribute('data-sgset').split('|'); useSetting(+p[0], p.slice(1).join('|')); return; }
     if (!(b = t.closest('[data-sv]'))) return;
     switch (b.getAttribute('data-sv')) {
-      case 'to-wppf': { var ph = phase(); if (ph) RV.cmd.setMethod(ph, 'wppf'); break; }
+      case 'to-wppf': RV.app.calculation('wppf'); break;
       case 'sgt': runSgt(); break;
       case 'find-subgroups': {var pick=$('#sv-sym-phase'),sp=pick && St.phaseByKey(pick.value);if(sp && !S.busy)RV.phasesTab.findSubgroups(sp);break;}
       case 'find-symmetry': {var select=$('#sv-sym-phase'),ph=select && St.phaseByKey(select.value);if(ph && !S.busy)RV.phasesTab.findSymmetry(ph);break;}
@@ -1706,7 +1692,9 @@ RV.solve = (function () {
       var found = structureOf('wy');
       if (found) sites(found);
     }
-    if (SV.ints && !L.length && St.phaseByKey(SV.ints.phaseKey) && St.byId(SV.ints.dsId)) from(SV.ints);
+    // without a result: the intensities there are, for a Fourier map those it was made from
+    var I = kind === 'fo' ? (RV.fourier.current() || {}).I : SV.ints;
+    if (I && !L.length && St.phaseByKey(I.phaseKey) && St.byId(I.dsId)) from(I);
     if (!L.length) return { lines: [], image: null };
     L.unshift('## Structure solution');
     // The structure plot as it is on screen, on the background of the plots (its canvas is transparent). A picture goes
@@ -1839,7 +1827,7 @@ RV.solve = (function () {
     // An extraction is current while its dataset's fit, values and phase definition are (prepared() compares them), so
     // an unrelated edit, a rename or a colour leaves it usable.
     RV.bus.on('phases', refresh);
-    RV.bus.on('params', function () { if (active()) { renderBar(); renderInt(); renderDensity(); renderSgtOut(); } else dirty = true; });
+    RV.bus.on('params', function () { if (active()) { renderBar(); renderInt(); renderDensity(); syncSgtOut(); } else dirty = true; });
     RV.bus.on('stats', function () { if (active()) renderBar(); else dirty = true; });
     RV.bus.on('phaseSel', function () { var cur = St.currentPhase(); if (cur && cur.method === 'wppf' && cur.key !== SV.phaseKey) { SV.phaseKey = cur.key; refresh(); } });
     ['datasets', 'selection', 'tables'].forEach(function (ev) { RV.bus.on(ev, function () { if (!dataset()) SV.dsId = null; refresh(); }); });

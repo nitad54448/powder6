@@ -116,6 +116,44 @@ RV.fitHistory = (function () {
     return (models[r.model] || []).some(function(p){var live=St.phaseByKey(p.key);return !live || !same(p,phaseDoc(live));}) ||
       r.datasets.some(function(old){var d=St.byId(old.id);return !d || d.dataKey!==old.dataKey || !same(old.inst,d.inst) || !same(values(old.p),values(d.p));});
   }
+  /* The run r brings back its own phases into doc (see merged). What it does not hold stays as it is now: the other
+     datasets, and the values of the other methods. For a phase that has other axes or another origin in the run than now
+     (converted since) these values are changed: the cells go to the axes of the run, and the atoms are those of the run,
+     because an origin is not recorded. Returns the names of the phases for which there were such values. */
+  function rebase(r,chosen,doc){
+    var own=new Map(chosen.concat(r.dependencies || []).map(function(d){return [d.id,d];})),CELL=['a','b','c','alpha','beta','gamma'];
+    return models[r.model].filter(function(p){
+      var live=St.phaseByKey(p.key),sg=St.resolveSG(p.number,p.hall),pre=p.key+'.',M=live && St.axesChange(live.axes,p.axes),n=0;
+      if(!live || !sg || !M && !elsewhere(live,p,sg))return false;
+      function mine(name){var c=RVCore.classify(name);return c.phase===p.key && (c.kind==='atom' || !!M && c.kind==='cell');}
+      function put(o,from){   // o: the values of a dataset or of a method in it, from: where the atoms are
+        var was=St.cellOf(live,o.p);if(!was)return;
+        var cell=M && normaliseCell(SGConvert.transformCell(was,M),sg.system,sg.uniqueAxis),fit=o.fit || (o.fit={}),free=RVCore.cellParams(sg.system,sg.uniqueAxis),ticked=CELL.some(function(c){return fit[pre+c];});
+        [o.p,o.mem || {}].forEach(function(m){Object.keys(m).forEach(function(k){if(mine(k))delete m[k];});});
+        if(M)CELL.forEach(function(c){o.p[pre+c]=cell[c];fit[pre+c]=ticked && free.indexOf(c)>=0;});
+        Object.keys(p.v).forEach(function(k){if(RVCore.classify(k).kind==='atom')o.p[k]=Number.isFinite(from[k])?from[k]:p.v[k];});
+        o.esd={};o.stats=null;if(o.ints)o.ints=null;n++;
+      }
+      doc.datasets.forEach(function(d){
+        var held=own.get(d.id);if(!held)put(d,p.v);
+        Object.keys(d.calculations || {}).forEach(function(m){if(!held || m!==r.method)put(d.calculations[m],held?held.p:p.v);});
+      });
+      // the limits and links kept with the other methods are of the old cell and atoms too
+      Object.keys(doc.calculationOptions).forEach(function(m){
+        var c=doc.calculationOptions[m];if(!c || m===r.method)return;
+        Object.keys(c.limits || {}).forEach(function(k){if(mine(k))delete c.limits[k];});
+        c.parameterLinks=(c.parameterLinks || []).filter(function(l){return !mine(l.source.name) && !mine(l.target.name);});
+      });
+      return n>0;
+    }).map(function(p){return p.name;});
+  }
+  // Whether the phase of a run (p) has another origin than now (live), in the same axes: at least half of the atoms with the
+  // same labels are at other places. An atom moved by hand is no other origin.
+  function elsewhere(live,p,sg){
+    function at(v,label){return ['x','y','z'].map(function(c){return v[p.key+'.'+label+'.'+c];});}
+    var cell=St.cellOf(live,live.v),both=live.atoms.filter(function(a){return at(p.v,a.label).every(Number.isFinite);}),moved=both.filter(function(a){return !St.samePlace(sg.ops,cell,at(p.v,a.label),at(live.v,a.label));});
+    return both.length>0 && 2*moved.length>=both.length;
+  }
   // The project as it is now, with the phases, the settings and the chosen datasets of the run r in it: what is there
   // already keeps its place in the lists, what is gone comes back at their end. The method is already that of the run.
   function merged(r,chosen){
@@ -137,8 +175,8 @@ RV.fitHistory = (function () {
     materialize(r);
     // a structure run also takes the place of the live solution, which an undo has to bring back
     RV.history.take('Set calculation '+r.id,{undone:r.kind==='fit' || !RV.solve?null:RV.solve.putBack(r.kind,r.id)});
-    var pj;try{St.setCalculation(r.method);pj=St.prepareProject(merged(r,chosen));}catch(e){RV.history.undo(true);throw e;}   // refused: as before Set
-    pj.minNextId=S.nextId;pj.minNextPhase=S.nextPhase;pj.holdNotes=true;St.commitProject(pj);/* its notes in the words of a History restore, not those of an opened project */(pj.notes || []).forEach(function(w){RV.ui.log('Set calculation '+r.id+': '+w+'.','warn');});if(pj.notes && pj.notes.length)RV.ui.toast('Calculation '+r.id+' was set, but '+pj.notes.length+' of its settings '+(pj.notes.length===1?'was':'were')+' not usable and left out (see the Log).','warn');St.selectIds(chosen.map(function(d){return d.id;}));St.store('fitmode',r.global?'global':'single');chosen.forEach(function(old){var d=St.byId(old.id);if(d)d.ints=clone(old.ints);});if(r.kind==='fit')active[r.method]={id:r.id,datasetId:onlyId || null};RV.bus.emit('fitmode');RV.bus.emit('stats');RV.bus.emit('params',{});RV.bus.emit('fitHistory');// after the events: the shown intensities are compared with the restored values (prepared and staleNote in RV.solve)
+    var pj,rebased;try{St.setCalculation(r.method);var doc=merged(r,chosen);rebased=rebase(r,chosen,doc);pj=St.prepareProject(doc);}catch(e){RV.history.undo(true);throw e;}   // refused: as before Set
+    pj.minNextId=S.nextId;pj.minNextPhase=S.nextPhase;pj.holdNotes=true;St.commitProject(pj);/* its notes in the words of a History restore, not those of an opened project */(pj.notes || []).forEach(function(w){RV.ui.log('Set calculation '+r.id+': '+w+'.','warn');});if(pj.notes && pj.notes.length)RV.ui.toast('Calculation '+r.id+' was set, but '+pj.notes.length+' of its settings '+(pj.notes.length===1?'was':'were')+' not usable and left out (see the Log).','warn');if(rebased.length)RV.ui.toast(rebased.join(', ')+(rebased.length===1?' has':' have')+' other axes or another origin in this run than before. For the other datasets and methods the cell was converted, and the atoms are those of the run: fit them again.','warn');St.selectIds(chosen.map(function(d){return d.id;}));St.store('fitmode',r.global?'global':'single');chosen.forEach(function(old){var d=St.byId(old.id);if(d)d.ints=clone(old.ints);});if(r.kind==='fit')active[r.method]={id:r.id,datasetId:onlyId || null};RV.bus.emit('fitmode');RV.bus.emit('stats');RV.bus.emit('params',{});RV.bus.emit('fitHistory');// after the events: the shown intensities are compared with the restored values (prepared and staleNote in RV.solve)
   if(r.kind!=='fit' && RV.solve && !RV.solve.adoptSolution(r.kind,solutionCopy(r.solution),r.id))RV.ui.toast('The solution is shown, but its phase or dataset is no longer in the project, so its intensities were not restored.','warn');return r;}
   // extraction: what to write for the extraction of a solution; without it the object itself
   function exportData(metadataOnly,extraction){S.datasets.forEach(observation);gc();return {active:clone(active),serial:serial,records:records.map(function(r){return recordCopy(r,extraction);}),models:clone(models),observations:Object.keys(data).map(function(k){var d=data[k],o={key:k};if(!metadataOnly)['tth','y','sig','weights'].forEach(function(f){o[f]=d[f]?Array.from(d[f]):null;});return o;})};}
@@ -230,6 +268,9 @@ RV.fitHistory = (function () {
   }
   function phaseNames(r){var names={};(models[r.model] || []).forEach(function(p){names[p.key]=p.name;});return names;}
   function paramLabel(n,names){return String(n).replace(/^(p\d+)\./,function(m,k){return (names[k] || k)+' · ';});}
+  // sizes are stored in µm and shown in nm, here as in the panels
+  function valueLabel(n,names){return paramLabel(n,names)+(St.isSizeParam(n)?' (nm)':'');}
+  function valueOf(n,v){return num(Number.isFinite(v)?St.toDisplay(n,v):v);}
   function scalars(o,skip){return Object.keys(o || {}).filter(function(k){var v=o[k];return (skip || []).indexOf(k)<0 && v!==null && typeof v!=='object' && typeof v!=='function';}).map(function(k){return [k,o[k]];});}
   function runSections(r){
     var names=phaseNames(r),o=r.options || {},ref=o.refinement || {},out=[];
@@ -241,7 +282,7 @@ RV.fitHistory = (function () {
     var phases=models[r.model] || [];
     if(phases.length)out.push({title:'Phases ('+phases.length+')',head:['Phase','Space group','Method','Profile','Atoms','Restraints','Origin'],rows:phases.map(function(p){var rs=RV.restraintsOf(p.restraints),nr=typeof AtomRestraints!=='undefined' && AtomRestraints.hasRules(rs)?AtomRestraints.parse(rs.text).windows.length:0;return [p.name,p.symbol+' ('+p.number+')',p.method,p.profileType || '—',(p.atoms || []).map(function(a){return a.label+(a.type && a.type!==a.label.replace(/\d+$/,'')?' ('+a.type+')':'');}).join(', ') || 'none',nr,p.provenance?(p.provenance.label || p.provenance.kind)+(p.provenance.dataset?', '+p.provenance.dataset:''):'—'];})});
     if(r.solution)out=out.concat(solutionSections(r.kind,r.solution));
-    var limits=o.limits || {},limitRows=Object.keys(limits).map(function(k){return [paramLabel(k,names),num(limits[k][0]),num(limits[k][1])];});
+    var limits=o.limits || {},limitRows=Object.keys(limits).map(function(k){return [valueLabel(k,names),valueOf(k,limits[k][0]),valueOf(k,limits[k][1])];});
     if(limitRows.length)out.push({title:'Parameter limits ('+limitRows.length+')',head:['Parameter','Lower','Upper'],rows:limitRows});
     var shared=o.shared && typeof o.shared==='object'?Object.keys(o.shared).filter(function(k){return o.shared[k];}):[];
     if(shared.length)out.push({title:'Shared in global fits ('+shared.length+')',kv:[['Parameters',shared.map(function(k){return paramLabel(k,names);}).join(', ')]]});
@@ -251,13 +292,13 @@ RV.fitHistory = (function () {
     var names=phaseNames(r),st=d.stats || {},out=[],refinedNames=((r.refined || []).find(function(x){return x.id===d.id;}) || {}).names || Object.keys(d.fit || {}).filter(function(n){return d.fit[n];});
     var refined=new Set(refinedNames),esd=d.esd || {};
     out.push({title:'Statistics',open:true,kv:[['Result',st.msg || (st.ok===false?'failed':'—')],['Calculation',st.calculation],['Points fitted',st.n],['Refined variables',st.nVar],['Free intensities',st.nInt],['Iterations',st.iter],['Rp',pctOf(st.Rp)],['Rwp',pctOf(st.Rwp)],['Rexp',pctOf(st.Rexp)],['(Rwp/Rexp)²',st.gof],['χ²',st.chi2],['Reduced χ²',st.chi2red],['Global reduced χ²',st.globalChi2red],
-      ['Algorithm',st.effectiveAlgorithm || st.algorithm],['Max iterations',st.maxIter],['Min χ² change',st.tol],['Weighting',st.weight],['Covariance usable',st.covarianceOK],['Time',Number.isFinite(st.ms)?(st.ms/1000).toFixed(2)+' s':'—'],['Extracted intensities',d.ints && d.ints.length!=null?d.ints.length:d.ints && d.ints.det?d.ints.det.length:'—']]});
+      ['Algorithm',st.effectiveAlgorithm || st.algorithm],['Max iterations',st.maxIter],['Min χ² change',st.tol],['Weighting',st.weight],['Covariance usable',st.covarianceOK],['Time',Number.isFinite(st.ms)?(st.ms/1000).toFixed(2)+' s':'—']]});
     if(st.phases && st.phases.length)out.push({title:'Phase agreement',open:true,head:['Phase','Method','R_Bragg','R_F','Reflections'],rows:st.phases.map(function(p){return [names[p.key] || p.key,p.method,p.method==='rietveld'?pctOf(p.RBragg):'—',p.method==='rietveld'?pctOf(p.RF):'—',p.nRefl];})});
     var warn=[].concat(st.fitWarnings || [],st.constraintWarnings || []).map(String);
     Object.keys(st.uncertaintyIssues || {}).forEach(function(k){var v=st.uncertaintyIssues[k];if(v)warn.push(paramLabel(k,names)+': '+(typeof v==='object'?JSON.stringify(v):v));});
     if(warn.length)out.push({title:'Warnings ('+warn.length+')',open:true,head:['Message'],rows:warn.map(function(w){return [w];})});
     var p=d.p || {},params=Object.keys(p).sort(function(a,b){return (refined.has(b)-refined.has(a));});
-    out.push({title:'Parameters ('+refinedNames.length+' refined of '+params.length+')',open:true,head:['Parameter','Value','e.s.d.','Refined'],rows:params.map(function(n){return [paramLabel(n,names),num(p[n]),Number.isFinite(esd[n])?num(esd[n]):'—',refined.has(n)?'✓':''];})});
+    out.push({title:'Parameters ('+refinedNames.length+' refined of '+params.length+')',open:true,head:['Parameter','Value','e.s.d.','Refined'],rows:params.map(function(n){return [valueLabel(n,names),valueOf(n,p[n]),Number.isFinite(esd[n])?valueOf(n,esd[n]):'—',refined.has(n)?'✓':''];})});
     var inst=d.inst || {},ikv=scalars(inst);
     if(Array.isArray(inst.bkgX))ikv.push(['Background anchors (2θ)',inst.bkgX.map(num).join(', ') || 'none']);
     if(Array.isArray(inst.bkgPoints) && inst.bkgPoints.length)out.push({title:'Chebyshev background point targets',head:['2theta (deg)','Intensity','Use'],rows:inst.bkgPoints.map(function(p){return [num(p.x),num(p.y),p.use?'yes':'no'];})});

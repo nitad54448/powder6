@@ -346,10 +346,9 @@ function analyse(st, opts) {
             index: i, rank: s.rank, element: s.element, wyckoff: s.wyckoff || String(mult[i]),
             multiplicity: mult[i], x: s.x, y: s.y, z: s.z, isAnion, ox, expected,
             contacts: nb, shell, cn: +shellWeight.toFixed(6),
-            shellComp: composition(shell), mean, spread, shellMax: ds.length ? ds[ds.length - 1] : NaN,
-            bvs: haveBV ? bvs : NaN, bvsPartial: used > 0 && used < counter.length,
+            shellComp: composition(shell), mean, spread,
+            bvs: haveBV ? bvs : NaN,
             missingParams: Array.from(missing),
-            nBvs: used,
             verdict: !haveBV ? 'no parameters'
                    : dev < 0.15 ? 'plausible'
                    : dev < 0.30 ? 'borderline' : 'check',
@@ -357,13 +356,8 @@ function analyse(st, opts) {
         };
     });
 
-    // Charge balance over the whole cell. A structure whose formal charges do
-    // not cancel is either mis-assigned above or is not the composition the
-    // search was given, and every bond-valence verdict below inherits that.
-    const netCharge = report.reduce((a, r) => a + r.ox * mult[r.index] * (Number.isFinite(sites[r.index].occupancy)?sites[r.index].occupancy:1), 0);
-
     return { M, volume, mass, density, counts, atoms, mult, sites, report,
-             cutoff, ops, anions, netCharge };
+             cutoff, ops, anions };
 }
 
 /** "3 O + 1 S", in order of decreasing count. */

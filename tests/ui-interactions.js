@@ -12,7 +12,7 @@
         const pageErrors=[];w.addEventListener('error',e=>pageErrors.push(e.message));
         St.setCalculation('rietveld');
         St.addPhase(St.makePhase({name:'sample',sg:St.resolveSG(1),cell:{a:4,b:4.1,c:4.2},profileType:'gsas_cw',atoms:[{label:'C1',type:'C',x:.13,y:.21,z:.32,occ:1,B:.5}]}));
-        const raw={name:'pattern',tth:Array.from({length:1201},(_,i)=>10+i*.05),y:Array.from({length:1201},(_,i)=>100+5*Math.sin(i*.03)),inst:{bkgN:1,lambda2:0,ratio:0,resolutionType:'gsas_cw'}};
+        const raw={name:'pattern',tth:Array.from({length:1201},(_,i)=>10+i*.05),y:Array.from({length:1201},(_,i)=>100+5*Math.sin(i*.03)),inst:{bkgN:1,lambda2:0,ratio:0,resolutionType:'tch_aniso'}};
         let ds=St.insertDatasets([St.makeDataset(raw)],{estimate:false})[0];const id=ds.id;
         const other=St.makeDataset({...raw,name:'unselected'});S.datasets.push(other);RV.bus.emit('datasets');
         q('#tab-pattern').click();q('#tab-method').click();St.setSetting('showBkg',true);St.setSetting('showTicks',false);await frame();
@@ -155,6 +155,20 @@
         check(diagnostics.includes('Fit diagnostics') && diagnostics.includes('Gaussian variance') && diagnostics.includes('inst.X, p1.size'),'Results hide the profile and covariance diagnostics');
         const zeroUncertainty=q('.prow[data-name="zero"] .ps');check(zeroUncertainty.textContent==='no s.u.' && zeroUncertainty.title.includes('does not establish'),'Zero shift is misleadingly marked unconstrained');
         check(q('#param-stats').textContent.includes('Gaussian variance'),'Dataset statistics hide the profile diagnostic');record('profile and covariance diagnostics explain missing uncertainties in Datasets and Results');
+        // the difference in units of σ takes the σ of the fit, and there is none with unit weights
+        ds=St.byId(ds.id);ds.sig=Float64Array.from(ds.y,()=>4);St.selectIds([ds.id]);q('#tab-pattern').click();RV.plots.redrawAll();await frame();
+        const dp=RV.plots._plots.diff,ser=dp.series.find(s=>s.kind==='diff'),near40=Array.from(ser.calc.tth).findIndex(t=>t>40),tip=()=>dp.o.tooltip(ser,near40).replace(/<[^>]*>/g,' ');
+        check(tip().includes('('+((ser.calc.yobs[near40]-ser.calc.ycalc[near40])/4).toFixed(2)+' σ)'),'The tooltip does not use the σ of the dataset: '+tip());
+        St.setSetting('weight','unit');check(!/σ/.test(tip()),'The tooltip gives σ with unit weights: '+tip());St.setSetting('weight','sigma');record('the difference is given in the σ of the fit');
+        // the commands of the Data menu are for all selected datasets, whichever one is open
+        const second=St.byId(other.id),menuItem=async name=>{q('[data-menu="data"]').click();await frame();const b=[...doc.querySelectorAll('#menu-pop [role="menuitem"]')].find(x=>x.textContent.trim()===name);check(b && !b.disabled,name+' is not in the Data menu');b.click();await frame();};
+        St.selectIds([ds.id,second.id]);RV.workspace.inspectDataset(ds.id);await menuItem('Excluded regions of selected…');check(/2 selected datasets/.test(q('#dlg .intro').textContent),'The dialog does not name the selected datasets');q('#excl-text').value='30 31';q('#dlg .primary').click();await frame();
+        check([ds,second].every(d=>JSON.stringify(d.inst.excl)==='[[30,31]]'),'The regions were not set in both datasets');
+        await menuItem('Background of selected…');q('#dlg [data-key="type"]').value='cheb';q('#dlg [data-key="type"]').dispatchEvent(new w.Event('change',{bubbles:true}));q('#dlg [data-key="bkgN"]').value='4';q('#dlg .primary').click();await frame();check(ds.inst.bkgN===4 && second.inst.bkgN===4,'The background terms were not set in both datasets: '+ds.inst.bkgN+', '+second.inst.bkgN);
+        record('the Data menu sets the instrument, the background and the excluded regions of all selected datasets');
+        // the demo takes nothing over from the project before it
+        St.setLimit('p1.a',3.9,4.1);S.shared['p1.a']=true;S.disabledPhases=['p1'];const confirm=RV.ui.confirm;RV.ui.confirm=async()=>true;await RV.cmd.demo();RV.ui.confirm=confirm;await frame();
+        check(!Object.keys(S.limits).length && !Object.keys(S.shared).length && !S.disabledPhases.length && !S.parameterLinks.length && S.phases.length===2,'The demo kept limits or sharing: '+JSON.stringify([S.limits,S.shared,S.disabledPhases]));record('the demo starts without limits, sharing, links or excluded phases of another project');
         check(!pageErrors.length,'Browser errors: '+pageErrors.join('\n'));
         window.browserTestResult={ok:true,results};
     } catch(e) {results.push({name:'failure',error:e.stack || String(e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

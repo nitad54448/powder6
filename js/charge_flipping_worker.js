@@ -1161,12 +1161,10 @@ function findPeaks(rho, N, cell, opts) {
 function modelReport(model) {
     return {
         unique: model.usedUnique,
-        gridPoints: model.nMembers,
         orbits: model.nOrbits,
         clusters: model.nClusters,
         overlapped: model.nOrbits - model.nClusters,
 
-absencesZeroed: model.absentCount,
 absentButObserved: model.absentButObserved,
 absentTransferred: model.absentTransferred,
 significantAbsent: model.significantAbsent,
@@ -1176,7 +1174,6 @@ symmetrySource: model.symmetrySource,
         laueClass: model.laueClass,
         nSymops: model.nSymops,
         droppedOutOfRange: model.droppedRange,
-        droppedZeroIntensity: model.droppedZero,
         droppedDuplicate: model.droppedDuplicate,
         lpApplied: model.lpApplied,
         lpModel: model.lpModel,
@@ -2476,7 +2473,6 @@ for (let g = 0; g < model.nOrbits; g++) {
         volume: cellVolume(cell), backend: 'gpu', symLambda: lambda,
         symLambdaRequested: requestedLambda,
 
-        syncBatch: rBatch, msPerIteration: lastBatchMs > 0 ? lastBatchMs / Math.max(1, rBatch) : null,
         weakFraction,
 weakI,
 weakGrouping: weak.mode,
@@ -2614,7 +2610,7 @@ function findOriginShift(re, im, N, symops, opts) {
 
     // In P1 every origin is valid. No symmetry phase relation is available to
     // optimize, so retaining the map's origin is the correct result.
-    if(!informativeOps)return {candidates:[{shift:[0,0,0],score:1}],sumW:0,contributions:0,unconstrainedOrigin:true};
+    if(!informativeOps)return {candidates:[{shift:[0,0,0],score:1}],sumW:0,contributions:0};
     if (contributions === 0) return { candidates: [], sumW: 0, contributions: 0 };
 
     fft3d(cRe, cIm, N, false);

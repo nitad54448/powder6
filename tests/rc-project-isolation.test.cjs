@@ -6,7 +6,7 @@ function app(){
     localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},document:{getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}},
     RV:{bus:{on:(ev,fn)=>(handlers[ev]||(handlers[ev]=[])).push(fn),emit:(ev,data)=>(handlers[ev]||[]).slice().forEach(fn=>fn(data))},ui:{readBuffer:f=>f.arrayBuffer(),toast:(message,kind)=>messages.push({message,kind}),log(){},logLoad(){},progress(){},confirm:async()=>true,fmt:String,esc:String,stamp:()=>'',fileStamp:()=>''}}});
   c.window=c;
-  for(const name of ['constants','crystal','profile','scatterers','wppf_linear','atomic_constraints','wyckoff_limits','distance_rules','atom_restraints','molecule_rules','rietveld_core','cif_reader','data_io','parsers','cif_structure'])vm.runInContext(read('js/'+name+'.js'),c,{filename:name+'.js'});
+  for(const name of ['constants','crystal','profile','scatterers','wppf_linear','atomic_constraints','wyckoff_limits','distance_rules','atom_restraints','molecule_rules','rietveld_core','cif_reader','data_io','parsers','cif_structure','sg_convert'])vm.runInContext(read('js/'+name+'.js'),c,{filename:name+'.js'});
   c.SG_DATABASE=JSON.parse(read('sg/all.json'));
   for(const file of ['js/sg_engine.js','js/rietveld/rv_state.js','js/rietveld/rv_commands.js','lib/jszip.min.js','js/rietveld/rv_fit_history.js','js/rietveld/rv_project.js','js/absorption_table.js','js/rietveld/rv_absorption.js'])vm.runInContext(read(file),c,{filename:file});
   const St=c.RV.state,S=St.S;S.sgReady=true;

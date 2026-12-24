@@ -363,8 +363,8 @@ test('the shipped peak-shape start values have a non-negative Gaussian variance'
 test('the variance diagnostic reads the instrument coefficients of every resolution type', () => {
   // A separated profile is the instrument's U, V, W whatever its type: profileParams writes inst.U ... from
   // instrumentProfileParams. Reading inst.GU there found nothing and reported a variance of zero for every
-  // dataset whose resolutionType is 'gsas_cw' -- which a browser fixture caught, not this suite.
-  for (const type of ['tch_aniso', 'gsas_cw', 'simple_pvoigt', 'split_pvoigt']) {
+  // Thompson-Cox-Hastings dataset -- which a browser fixture caught, not this suite.
+  for (const type of ['tch_aniso', 'simple_pvoigt', 'split_pvoigt']) {
     const a = model(); a.ds.inst.resolutionType = type;
     const job = a.state.problemFor([a.ds]); job.vars = [];
     const names = type === 'split_pvoigt' ? ['U_L', 'V_L', 'W_L'] : ['U', 'V', 'W'];
@@ -521,18 +521,21 @@ function convertible(sgNumber, atoms, cell, hall) {
 }
 test('a phase records its axes, and a result made in other axes is recognised, also with nearly equal lengths', () => {
   const start=()=>convertible(62,[{label:'O1',type:'O',x:.1,y:.2,z:.3}],{a:5.44,b:7.65,c:5.36}),swap={P:[0,0,1,0,-1,0,1,0,0],p:[0,0,0]},one=[1,0,0,0,1,0,0,0,1],near=(x,y)=>Array.from(x).forEach((v,i)=>assert.ok(Math.abs(v-y[i])<1e-6,x+' / '+y));
-  let a=start();const St=a.state,H=a.context.RV.history,made={axes:a.ph.axes.slice(),cell:St.cellOf(a.ph,a.ds.p)},now=()=>a.S.phases[0],issue=()=>St.axesIssue('test',now(),made,a.ds.id);
+  let a=start();const St=a.state,H=a.context.RV.history,made={axes:a.ph.axes.slice(),cell:St.cellOf(a.ph,a.ds.p),sg:a.ph.sg},now=()=>a.S.phases[0],issue=()=>St.axesIssue('test',now(),made,made.sg,a.ds.id);
   near(made.axes,one);assert.equal(issue(),'');
   H.take('convert');convert(a,62,St.resolveSG('P c m n').hall,swap);assert.equal(a.ph.sg.symbol.replace(/\s/g,''),'Pcmn');near(a.ph.axes,swap.P);
   assert.equal(issue(),'This test is in other axes than X has now (a, b, c = 5.440, 7.650, 5.360 Å then, 5.360, 7.650, 5.440 Å now).');
   // a project and a run of History keep the axes, and a project without them is refused
   const doc=JSON.parse(St.projectJSON([]));near(St.prepareProject(JSON.parse(JSON.stringify(doc))).phases[0].axes,swap.P);near(a.context.RV.fitHistory.phaseDoc(now()).axes,swap.P);
-  for(const axes of [undefined,null,[1,0,0],[1,0,0,0,1,0,0,0,null],'100010001']){doc.phases[0].axes=axes;assert.throws(()=>St.prepareProject(JSON.parse(JSON.stringify(doc))),/phase 1: the axes/);}
+  for(const axes of [undefined,null,[1,0,0],[1,0,0,0,1,0,0,0,null],[1,0,0,1,0,0,0,0,1],'100010001']){doc.phases[0].axes=axes;assert.throws(()=>St.prepareProject(JSON.parse(JSON.stringify(doc))),/phase 1: the axes/);}
   // undone, or converted back, they are the axes of the result again
   H.undo();near(now().axes,one);assert.equal(issue(),'');
-  a=start();convert(a,62,St.resolveSG('P c m n').hall,swap);convert(a,62,a.state.resolveSG('P n m a').hall,swap);near(a.ph.axes,one);assert.equal(a.state.axesIssue('test',a.ph,made,a.ds.id),'');
+  a=start();convert(a,62,St.resolveSG('P c m n').hall,swap);convert(a,62,a.state.resolveSG('P n m a').hall,swap);near(a.ph.axes,one);assert.equal(a.state.axesIssue('test',a.ph,made,made.sg,a.ds.id),'');
+  // to other axes and back by the transformations of Convert, the axes can come back with a pair of them reversed: the same ones for the group
+  a=start();convert(a,62,a.state.resolveSG('P b n m').hall);assert.match(a.state.axesIssue('test',a.ph,made,made.sg,a.ds.id),/other axes/);convert(a,62,a.state.resolveSG('P n m a').hall);
+  assert.ok(a.state.axesChange(made.axes,a.ph.axes),'the round trip reverses axes');assert.equal(a.state.axesIssue('test',a.ph,made,made.sg,a.ds.id),'');
   // axes that were typed in show in the cell; a refinement does not
-  const p=a.ds.p,k=a.ph.key+'.';p[k+'a']=5.46;assert.equal(a.state.axesIssue('test',a.ph,made,a.ds.id),'');p[k+'a']=7.65;p[k+'b']=5.44;assert.match(a.state.axesIssue('test',a.ph,made,a.ds.id),/then, 7\.650, 5\.440, 5\.360 Å now/);
+  const p=a.ds.p,k=a.ph.key+'.';p[k+'a']=5.46;assert.equal(a.state.axesIssue('test',a.ph,made,made.sg,a.ds.id),'');p[k+'a']=7.65;p[k+'b']=5.44;assert.match(a.state.axesIssue('test',a.ph,made,made.sg,a.ds.id),/then, 7\.650, 5\.440, 5\.360 Å now/);
   // several conversions: the axes are always those on the first ones
   const t=convertible(1,[{label:'O1',type:'O',x:.1,y:.2,z:.3}],{a:5,b:6,c:7,alpha:80,beta:95,gamma:101}),first=t.state.cellOf(t.ph,t.ph.v),hall=t.ph.sg.hall;
   for(const P of [[1,1,0,0,1,0,0,0,1],[0,1,0,0,0,1,1,0,0],[2,0,0,0,1,0,0,1,1]]){convert(t,1,hall,{P,p:[0,0,0]});const c=t.state.cellOf(t.ph,t.ph.v),e=t.K.transformCell(first,t.ph.axes);for(const n of Object.keys(e))assert.ok(Math.abs(c[n]-e[n])<1e-6,n);}
@@ -545,6 +548,49 @@ function convert(a, target, hall, mode) {
   const conv=a.K.convertStructure(atoms,a.ph.ops,sg.ops,cell,t.P,t.p,{cell:norm(a.K.transformCell(cell,t.P))});
   return {sg,t,conv,report:conv.violations.length?null:a.state.convertPhase(a.ph,sg,conv,t.P,t.p)};
 }
+test('Convert to other axes drops the limits and links of the cell, one that keeps the axes does not; those of the atoms go with every method', () => {
+  const atoms=[{label:'La1',type:'La',x:.03,y:.25,z:.99},{label:'O1',type:'O',x:.28,y:.03,z:.72}],cell={a:5.44,b:7.65,c:5.36};
+  function set(){const a=convertible(62,atoms,cell),k=a.ph.key+'.',link=n=>({source:{datasetId:a.ds.id,name:n},target:{datasetId:a.ds.id,name:'bkg0'},factor:1,offset:0});
+    a.S.limits={[k+'c']:[5.3,5.4],[k+'La1.B']:[0,2],bkg0:[0,50]};a.S.parameterLinks=[link(k+'c')];a.S.shared={[k+'c']:true,[k+'La1.x']:true};
+    a.S.calculationOptions.wppf={limits:{[k+'c']:[5.3,5.4],[k+'La1.B']:[0,2]},shared:{},parameterLinks:[link(k+'c'),link(k+'La1.B')]};return {...a,k};}
+  let a=set(),r=convert(a,62,a.state.resolveSG('P b n m').hall).report;
+  assert.deepEqual(plain(a.S.limits),{bkg0:[0,50]});assert.equal(a.S.parameterLinks.length,0);assert.deepEqual(plain(a.S.calculationOptions.wppf),{limits:{},shared:{},parameterLinks:[]});
+  assert.deepEqual([r.limitsDropped,r.linksDropped],[2,1]);assert.deepEqual(Object.keys(a.S.shared),[a.k+'c'],'a shared cell edge stays shared');
+  a=set();r=convert(a,11,a.state.resolveSG('P 1 21/m 1').hall,{P:[1,0,0,0,1,0,0,0,1],p:[0,0,0]}).report;
+  assert.deepEqual(Object.keys(a.S.limits).sort(),['bkg0',a.k+'c'].sort());assert.equal(a.S.parameterLinks.length,1);assert.deepEqual([r.limitsDropped,r.linksDropped],[1,0]);
+  // a deleted atom and the atoms of a solution leave none behind either
+  a=set();a.state.removeAtom(a.ph,'La1');assert.deepEqual(Object.keys(a.S.limits).sort(),['bkg0',a.k+'c'].sort());assert.deepEqual(Object.keys(a.S.calculationOptions.wppf.limits),[a.k+'c']);assert.equal(a.S.calculationOptions.wppf.parameterLinks.length,1);assert.deepEqual(Object.keys(a.S.shared),[a.k+'c']);
+  a=set();a.state.replaceAtoms(a.ph,[{label:'La1',type:'La',x:.04,y:.25,z:.98}]);assert.deepEqual(Object.keys(a.S.calculationOptions.wppf.limits),[a.k+'c']);assert.equal(a.S.calculationOptions.wppf.parameterLinks.length,1);
+});
+test('an atom put on another site moves in every dataset of the phase, with every method', () => {
+  const a=convertible(221,[{label:'O1',type:'O',x:0,y:0,z:0}],{a:4}),k=a.ph.key+'.O1.',St=a.state;St.setCalculation('wppf');St.setCalculation('rietveld');a.ds.stats={ok:true};
+  const free=St.makeDataset({name:'without',tth:[10,20,30],y:[1,2,3]});a.S.datasets.push(free);St.setPhaseIn([free],a.ph,false);
+  const held=St.moveAtom(a.ph,a.ph.atoms[0],St.siteOf(a.ph,[.5,0,0],St.cellOf(a.ph,a.ph.v)));
+  assert.deepEqual(Array.from(held,d=>d.name),['d1']);assert.equal(a.ph.atoms[0].site.mult,3);assert.equal(a.ds.stats,null);
+  const pos=a.ph.atoms[0].site.pos;for(const v of [a.ph.v,a.ds.p,...Object.values(a.ds.calculations).map(b=>b.p)])assert.deepEqual(['x','y','z'].map(c=>v[k+c]),Array.from(pos));
+  assert.ok(Array.from(pos).some(x=>x===.5));
+});
+test('copying the ticks alone keeps the results of the other datasets', () => {
+  const a=fitted(),St=a.state,b=St.makeDataset({name:'second',tth:a.ds.tth,y:a.ds.y,inst:a.ds.inst});a.S.datasets.push(b);St.remapAll();Object.assign(b.p,a.ds.p);Object.assign(b.fit,a.ds.fit);
+  b.p.bkg0=11;const job=St.jobFor(b);St.applyResult([b],a.core.refine(job),job,false);b.fit['p1.scale']=true;const p=plain(b.p),stats=b.stats;assert.ok(stats.ok);
+  St.copyParams(a.ds,[a.ds,b],false,true);assert.equal(b.fit['p1.scale'],false);assert.deepEqual(plain(b.p),p);assert.equal(b.stats,stats);assert.ok(Object.keys(b.esd).length);
+  St.copyParams(a.ds,[a.ds,b],true,false);assert.equal(b.stats,null);
+});
+test('a parameter that follows another one takes its value, and the results of the old one go', () => {
+  const a=fitted(),St=a.state,b=St.makeDataset({name:'second',tth:a.ds.tth,y:a.ds.y,inst:a.ds.inst});a.S.datasets.push(b);St.remapAll();Object.assign(b.p,a.ds.p);b.stats={ok:true};a.ds.stats={ok:true};
+  assert.equal(St.followLinks().length,0);a.S.parameterLinks=[{source:{datasetId:a.ds.id,name:'p1.a'},target:{datasetId:b.id,name:'p1.a'},factor:2,offset:.5}];
+  assert.deepEqual(Array.from(St.followLinks(),d=>d.name),['second']);assert.equal(b.p['p1.a'],2*a.ds.p['p1.a']+.5);assert.equal(b.stats,null);assert.ok(a.ds.stats);
+  b.stats={ok:true};assert.equal(St.followLinks().length,0);assert.ok(b.stats,'a value that already follows changes nothing');
+});
+test('GSAS-II gets the widths of a split and of a simple pseudo-Voigt of the instrument, and a note of what is lost', () => {
+  const a=model(),G=a.context.RV.gsas2,p=a.ds.p,file=()=>{const b=G.build([a.ds]);return {ins:b.files.find(f=>/instprm$/.test(f.name)).data,readme:b.files.find(f=>/README/i.test(f.name)).data};},val=(t,n)=>Number(new RegExp('^'+n+':(.*)$','m').exec(t)[1]);
+  a.ds.inst.resolutionType='split_pvoigt';for(const ph of a.S.phases)ph.profileType='gsas_cw';Object.assign(p,{'inst.U_L':2,'inst.U_R':4,'inst.V_L':-1,'inst.V_R':-3,'inst.W_L':5,'inst.W_R':9,'inst.X_L':1,'inst.X_R':2,'inst.U':77,'inst.X':88});
+  let f=file();assert.deepEqual(['U','V','W','X'].map(n=>val(f.ins,n)),[3,-2,7,1.5]);assert.match(f.readme,/left and right widths are averaged/);
+  a.ds.inst.resolutionType='simple_pvoigt';f=file();assert.deepEqual([val(f.ins,'U'),val(f.ins,'X')],[77,88]);assert.match(f.readme,/eta of the instrument is not carried/);
+  a.ds.inst.resolutionType='tch_aniso';f=file();assert.equal(val(f.ins,'U'),77);assert.doesNotMatch(f.readme,/averaged|not carried/);
+  // a phase excluded in Method is no phase to add to the pattern
+  assert.doesNotMatch(f.readme,/excluded in Method/);a.S.disabledPhases=['p2'];f=file();assert.match(f.readme,/Na is excluded in Method/);
+});
 test('converting a phase to a subgroup splits its sites and keeps each dataset\'s own cell, positions, B and flags', () => {
   const a=convertible(225,[{label:'Na1',type:'Na',x:0,y:0,z:0,B:1},{label:'Cl1',type:'Cl',x:.5,y:.5,z:.5,B:1}],{a:5.64});
   const k=a.ph.key+'.';a.ds.p[k+'a']=5.7;a.ds.p[k+'Na1.B']=1.7;a.ds.fit[k+'Na1.B']=true;a.ds.fit[k+'a']=true;a.ph.poDir=[1,1,0];

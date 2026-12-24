@@ -71,19 +71,23 @@ RV.fourier = (function(){
     var old=RV.solve&&RV.solve.staleNote?RV.solve.staleNote():'';if(old)return old;
     return '';
   }
+  // The atoms of the phase that the map takes: those of the dataset (its Rietveld values, as shown everywhere) or of the
+  // starting model. Le Bail and WPPF have only copies of them, from the time each method was used first.
+  function atomValues(ph,ds){return ds&&St.hasPhase(ds,ph)?St.atomicValues(ds):ph.v;}
   /* Why a peak of the map cannot be added to the phase, or '' when it can. The map has the axes and the origin that the
      phase had then, and Convert, an undo or Set in History can give it others. Another origin in the same space group
-     shows in the atoms: those of the map must still be where they were (a refinement moves them by less than 0.3 Å). */
+     shows in the atoms: those of the map must still be where they were. An atom may have got another label or type since,
+     and atoms may have come or gone, but none that the map knows by its label is at a place without an atom there. */
   function outdated(R){
     var ph=St.phaseByKey(R.phaseKey),ds=St.byId(R.dsId),again=' Compute the map again.';if(!ph)return 'The phase of this map is gone.';
     if(ph.sg.hall!==R.sg.hall)return 'This map is in '+R.sg.symbol+' and '+ph.name+' is in '+ph.sg.symbol+' now.'+again;
-    var axes=St.axesIssue('map',ph,R,R.dsId),v=!R.model&&St.hasPhase(ds,ph)?ds.p:ph.v,G=metricTensor(R.cell),kept=0;if(axes)return axes+again;
-    var moved=R.atoms.some(function(a){
-      var at=ph.atoms.filter(function(x){return x.label===a.label;})[0];if(!at)return false;
-      var p=RVCore.sitePosition(at.site,['x','y','z'].map(function(c){return v[ph.key+'.'+at.label+'.'+c];}));kept++;
-      return !FM.orbit(R.ops,a.pos).some(function(q){return fracDistance(G,p[0]-q[0],p[1]-q[1],p[2]-q[2])<0.3;});
+    var axes=St.axesIssue('map',ph,R,R.sg,R.dsId),v=atomValues(ph,R.model?null:ds),kept=0;if(axes)return axes+again;
+    var moved=ph.atoms.some(function(at){
+      var p=RVCore.sitePosition(at.site,['x','y','z'].map(function(c){return v[ph.key+'.'+at.label+'.'+c];}));
+      if(R.atoms.some(function(a){return (a.type===at.type||a.label===at.label)&&St.samePlace(R.ops,R.cell,a.pos,p);})){kept++;return false;}
+      return R.atoms.some(function(a){return a.label===at.label;});
     });
-    return moved||!kept?'The atoms of '+ph.name+' are no longer where they were in this map.'+again:'';
+    return moved?'The atoms of '+ph.name+' are no longer where they were in this map.'+again:kept?'':'None of the atoms of this map is left in '+ph.name+', so its origin cannot be checked.'+again;
   }
   // the state of the button of the form, and of the Add atom buttons of the peak list
   function sync(){
@@ -97,13 +101,13 @@ RV.fourier = (function(){
     var why=blocker();
     if(why){status(why,true);sync();return;}
     var sv=SV(),ph=St.phaseByKey(sv.phaseKey),ds=St.byId(sv.dsId),I=sv.ints;
-    var o=FO.opts,v=o.from==='dataset'&&St.hasPhase(ds,ph)&&ph.atoms.every(function(a){return Number.isFinite(ds.p[ph.key+'.'+a.label+'.x']);})?ds.p:ph.v,res;
+    var o=FO.opts,model=o.from!=='dataset'||!St.hasPhase(ds,ph),v=atomValues(ph,model?null:ds),res;
     var inRange=I.refl.filter(function(r){return r.inRange&&Number.isFinite(r.area);});
     var dmin=ui.parseNum(o.dmin);if(!(dmin>0))dmin=Math.max(0.5,Math.min.apply(null,inRange.map(function(r){return r.d;}).filter(function(d){return d>0;})));
     try{
       res=FM.build({cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),radiation:I.radiation||'xray',formFactor:RVCore.formFactor,refl:I.refl,type:o.type,dmin:dmin,oversample:o.fine?2:1,minSigma:o.minSigma});
     }catch(e){status(e.message,true);return;}
-    FO.result={res:res,phaseKey:ph.key,phaseName:ph.name,dsName:ds.name,dsId:ds.id,type:o.type,radiation:I.radiation||'xray',sg:I.sg,axes:I.axes,cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),model:v!==ds.p,from:v===ds.p?ds.name:'starting model',neg:null};
+    FO.result={res:res,I:I,phaseKey:ph.key,phaseName:ph.name,dsName:ds.name,dsId:ds.id,type:o.type,radiation:I.radiation||'xray',sg:I.sg,axes:I.axes,cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),model:model,from:model?'starting model':ds.name,neg:null};
     status('Map computed: '+res.N+'³ points, '+res.nRefl+' reflections to '+res.dmin.toFixed(2)+' Å ('+res.nObs+' with observed intensity).'+(res.notes.length?' '+res.notes.join(' '):''));
     render();
     if(RV.layout&&RV.layout.structureKind()!=='fo')RV.layout.structureResult('fo');else show();

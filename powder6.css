@@ -1,11 +1,11 @@
-/* Powder 6: the look of the whole program, the stylesheet of Yappari JS. One window: the stage on the left (Patterns,
-   Datasets, Phases, Solve, Log, About, Settings), the side panel on the right (Datasets, Phases, Parameters).
+/* Powder 6: the look of the whole program. One window of two panels: Commands (Datasets, Phases, Method, Structure,
+   Settings) and Results (the plots, the results of each method, Structure, History, Log, About).
    The canvas plots, the dataset and phase colours read the variables below (js/rietveld/rv_ui.js, RV.theme); the
    JavaScript keeps no colours, fonts or sizes of its own. Variables read by the plots must be plain values (#hex,
    rgb(), rgba(), px): canvas cannot evaluate var() or color-mix().
    The page always carries data-theme="light" or "dark" (the script resolves "follow the system").
-   Shared modules drawn in the page read legacy token aliases (--fg-3, --rule-soft, --accent ...):
-   the structure report of the Solve tab (js/wyckoff_report.js) and the space-group browser (js/spacegroup_ui.js). */
+   Shared modules drawn in the page read aliases of these (--fg-3, --rule-soft, --accent ...):
+   the structure report of the Structure tab (js/wyckoff_report.js) and the space-group browser (js/spacegroup_ui.js). */
 :root, [data-theme="light"] {
   --paper: #ECEEF0;
   --panel: #FBFCFC;
@@ -78,15 +78,10 @@
   --excluded-fill: rgba(70, 70, 70, 0.13);
 
   /* shared module aliases (structure report, space-group browser) */
-  --font-sans: var(--font-ui);
   --font-mono: var(--font-code);
-  --bg-app: var(--paper);
-  --bg-panel: var(--panel);
   --bg-stage: var(--panel);
   --bg-inset: #F0F2F3;
-  --bg-elevated: var(--panel);
   --bg-hover: var(--blue-tint);
-  --metal: var(--control-bg);
   --fg: var(--ink);
   --fg-2: var(--ink-2);
   --fg-3: var(--ink-3);
@@ -94,15 +89,10 @@
   --rule-soft: var(--rule-2);
   --rule-strong: #9AA3AA;
   --accent: var(--blue);
-  --accent-hover: var(--blue-2);
   --accent-tint: rgba(40, 100, 160, 0.10);
-  --accent-ring: rgba(40, 100, 160, 0.28);
   --danger: var(--err);
   --success: var(--ok);
   --warning: var(--warn);
-  --shadow-2: var(--shadow-pop);
-  --r-1: 3px;
-  --r-2: 4px;
   --r-3: 6px;
   color-scheme: light;
 }
@@ -127,7 +117,7 @@
   --excluded-fill: rgba(180, 180, 180, 0.12);
   --on-err: #16181B;
   --bg-inset: #1B1E21; --fg-4: #888888; --rule-strong: #5C646B;
-  --accent-tint: rgba(157, 189, 224, 0.14); --accent-ring: rgba(157, 189, 224, 0.35);
+  --accent-tint: rgba(157, 189, 224, 0.14);
   color-scheme: dark;
 }
 
@@ -282,7 +272,7 @@ textarea.code-area::placeholder, .sv-form textarea::placeholder { font-style: it
 .theme-switch[aria-checked="true"] .track i { left: 16px; }
 
 /* ---------- main layout: a stage on the left, a side panel on the right ---------- */
-.work { --side-w: 372px; --side-min: 280px; --side-max: 60%; display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); min-height: 0; }
+.work { --side-w: 372px; display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); min-height: 0; }
 .stage {
   position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--paper); border-right: 1px solid var(--rule);
@@ -643,7 +633,6 @@ body.dropping .drop-hint { display: flex; }
 .cell-grid input { width: 100%; }
 .cell-grid .u { color: var(--ink-3); font-size: var(--fs-sm); margin-right: 8px; }
 input.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-code); }
-input.has-esd { border-bottom-color: var(--ok); }
 .cell-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--sp-3); margin: 12px 0 0; font-variant-numeric: tabular-nums; }
 .cell-info dt { color: var(--ink-2); }
 .cell-info dd { margin: 0; }
@@ -867,8 +856,6 @@ table.grid.ac-list input.ac-m { width: 64px; min-width: 0; max-width: 64px; padd
 .ac-chip .ac-ord { font-size: var(--fs-xs); color: var(--blue); }
 .ac-err { margin: 6px 0 0; }
 .ac-err:empty { display: none; }
-.ac-help { margin-top: 8px; }
-.ac-help summary { cursor: pointer; color: var(--ink-2); font-size: var(--fs-sm); }
 /* Restraints editor: rules, weights, geometry table and the molecule guide */
 .rs-main, .rs-guide-body { display: grid; gap: var(--sp-2); }
 .rs-rules { display: grid; gap: var(--sp-1); color: var(--ink-2); }

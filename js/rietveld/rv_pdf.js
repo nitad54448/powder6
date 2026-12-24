@@ -1,5 +1,5 @@
 /*  The PDF report of the selected datasets: for each, the pattern with its difference curve (drawn in the light theme,
- *  as on paper) and the results of the Results tab; then the structure solution of the Solve tab, if there is one.
+ *  as on paper) and the results of the Results tab; then the structure solution of the Structure tab, if there is one.
  *  A small PDF 1.4 writer of its own (no library): A4 pages, the standard fonts Helvetica, Helvetica-Bold and Courier in
  *  WinAnsi encoding (Greek letters spelled out), the plots as JPEG images.
  *  RV.pdf.report()  (the Report button, File menu).
@@ -136,7 +136,7 @@ RV.pdf = (function () {
     if (caption) { this.y -= 11; this.text(ML, this.y, caption, 'F1', 8, 0.35); }
     this.y -= 6;
   };
-  // the text of the Results tab and of the Solve tab: '## ' and '### ' lines are headings, '#' lines are dropped
+  // the text of the Results tab and of the Structure tab: '## ' and '### ' lines are headings, '#' lines are dropped
   Doc.prototype.report = function (lines) {
     var buf = [], self = this;
     function flush() { if (buf.length) { self.mono(buf); buf = []; } }

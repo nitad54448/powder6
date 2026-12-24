@@ -17,13 +17,8 @@ RV.datasets = (function () {
     RV.bus.on('phases',simulationButtons);RV.bus.on('busy',simulationButtons);simulationButtons();
     var pane=$('#pane-datasets');
     pane.addEventListener('click',function(e){var b=e.target.closest('[data-dataset-action]');if(!b || S.busy)return;switch(b.dataset.datasetAction){
-      case 'read':RV.cmd.readData();break;case 'demo':RV.cmd.demo();break;case 'simulate':RV.cmd.simulate();break;case 'delete':RV.cmd.deleteDatasets();break;case 'parameters':RV.app.showSide('params');break;
-      case 'individual':St.store('fitmode','single');RV.bus.emit('fitmode');RV.cmd.fitSelected();break;
+      case 'read':RV.cmd.readData();break;case 'demo':RV.cmd.demo();break;case 'simulate':RV.cmd.simulate();break;case 'delete':RV.cmd.deleteDatasets();break;
     }});
-    pane.addEventListener('change',function(e){if(S.busy)return;var el=e.target,id,d;
-      if((id=el.getAttribute('data-dataset-select'))){St.toggle(+id);return;}
-      if((id=el.getAttribute('data-dataset-name'))){d=St.byId(+id);if(!d)return;var name=el.value.trim();if(!name){el.value=d.name;return;}RV.history.take('rename dataset '+d.name);St.rename(d.id,name);}
-    });
     ['datasets','selection','stats','data','phases','phaseSel','calculation'].forEach(function(ev){RV.bus.on(ev,schedule);});
     RV.bus.on('busy',function(b){if(!b)schedule();});
     RV.bus.on('tab',function(t){if(t==='datasets' && dirty)render(true);});

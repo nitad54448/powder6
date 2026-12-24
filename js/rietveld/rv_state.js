@@ -47,7 +47,7 @@ RV.state = (function () {
   // an instrument read from a project or a file: the fields checked, the arrays cleaned
   function cleanInst(i) {
     var o = Object.assign(defaultInst(), i || {});
-    o.resolutionType = own(C.PROFILE_PARAMS,o.resolutionType) ? o.resolutionType : 'tch_aniso';
+    o.resolutionType = C.INSTRUMENT_PROFILE_TYPES.includes(o.resolutionType) ? o.resolutionType : 'tch_aniso';
     o.radiusMM = Number.isFinite(+o.radiusMM) && +o.radiusMM > 0 ? +o.radiusMM : 0;
     o.anomalousEnabled = o.anomalousEnabled !== false;
     o.bkgType = o.bkgType === 'spline' ? 'spline' : 'cheb';
@@ -384,9 +384,7 @@ RV.state = (function () {
   }
   function instrumentParamsFor(ds) {
     var list = Array.isArray(ds) ? ds : [ds], names = new Set();
-    list.forEach(function (d) { if(d.inst.resolutionType)C.instrumentProfileParams(d.inst.resolutionType).forEach(function(p){names.add(p[0]);}); phasesIn(d).forEach(function (ph) {
-      if (C.usesSeparatedProfile(ph)) C.instrumentProfileParams(d.inst.resolutionType || ph.profileType).forEach(function (p) { names.add(p[0]); });
-    }); });
+    list.forEach(function (d) { C.instrumentProfileParams(d.inst.resolutionType).forEach(function (p) { names.add(p[0]); }); });
     return C.ALL_INSTRUMENT_PROFILE.filter(function (p) { return names.has(p[0]); });
   }
   function profileNames(ph) { if (C.usesSeparatedProfile(ph)) return C.sampleProfileNames(ph.sg.system, ph.sg.uniqueAxis, ph.broadening, ph.ops); return (C.PROFILE_PARAMS[ph.profileType] || C.PROFILE_PARAMS.simple_pvoigt).map(function (q) { return q[0]; }); }
@@ -460,6 +458,17 @@ RV.state = (function () {
   // gone(datasetId, name) drops a link that names one; rename(name) returns its new name
   function storedLinks(fn) { Object.keys(S.calculationOptions || {}).forEach(function (m) { var o = S.calculationOptions[m]; if (o && Array.isArray(o.parameterLinks)) o.parameterLinks = fn(o.parameterLinks); }); }
   function dropStoredLinks(gone) { storedLinks(function (list) { return list.filter(function (l) { return !!(l && l.source && l.target) && !gone(l.source.datasetId, l.source.name) && !gone(l.target.datasetId, l.target.name); }); }); }
+  // The shared flags (of the names for which flag(name) holds), and the limits and links (gone(name)) of values that are
+  // replaced: those in use and those kept with the other methods. Returns how many limits and links in use went.
+  function dropNames(flag, gone) {
+    function clear(map, test) { return Object.keys(map || {}).filter(function (n) { return test(n); }).map(function (n) { delete map[n]; }).length; }
+    Object.keys(S.calculationOptions || {}).forEach(function (m) { var o = S.calculationOptions[m]; if (o) { clear(o.shared, flag); clear(o.limits, gone); } });
+    dropStoredLinks(function (id, n) { return gone(n); });
+    var links = S.parameterLinks.length;
+    S.parameterLinks = S.parameterLinks.filter(function (l) { return !gone(l.source.name) && !gone(l.target.name); });
+    clear(S.shared, flag);
+    return { limits: clear(S.limits, gone), links: links - S.parameterLinks.length };
+  }
   function renameStored(from, to) { function re(n) { return typeof n === 'string' && n.indexOf(from) === 0 ? to + n.slice(from.length) : n; }
     storedLinks(function (list) { return list.map(function (l) { return l && l.source && l.target ? Object.assign({}, l, { source: Object.assign({}, l.source, { name: re(l.source.name) }), target: Object.assign({}, l.target, { name: re(l.target.name) }) }) : l; }); });
     Object.keys(S.calculationOptions || {}).forEach(function (m) { var o = S.calculationOptions[m]; if (o) { renameKeys(o.shared, from, to); renameKeys(o.limits, from, to); } }); }
@@ -809,15 +818,22 @@ RV.state = (function () {
     used.add(l);
     return l;
   }
-  function validAxes(m) { return Array.isArray(m) && m.length === 9 && m.every(function (x) { return Number.isFinite(x); }); }
+  function validAxes(m) { return Array.isArray(m) && m.length === 9 && m.every(function (x) { return Number.isFinite(x); }) && !!SGConvert.inv3(m); }
+  // the axes now in terms of the axes then (both as ph.axes; the columns are a′, b′, c′), null when they are the same
+  function axesChange(then, now) { var M = SGConvert.mul3(SGConvert.inv3(then), now); return M.every(function (x, i) { return Math.abs(x - (i % 4 ? 0 : 1)) < 1e-6; }) ? null : M; }
+  // whether two positions are one place of the structure: equivalent, but for a shift as a refinement makes (0.3 Å)
+  function samePlace(ops, cell, x, y) { var G = metricTensor(cell); return orbitOf(ops, x, G).some(function (q) { return fracDistance(G, y[0] - q[0], y[1] - q[1], y[2] - q[2]) < 0.3; }); }
   /* Why a result (what: 'map', 'test', 'solution') does not fit its phase any more, or '' when it does. made: { axes, cell }
-     of the phase when the result was made. Convert gives a phase other axes, also in the same space group or with nearly
-     the same lengths; other axes can also be typed in, and then only the cell shows it (a refinement changes it by less
-     than 3 % and 3°). dsId: the dataset of the result, whose cell is the one to compare. */
-  function axesIssue(what, ph, made, dsId) {
+     of the phase when the result was made, sg: the space group it was made in. Convert gives a phase other axes, also in
+     the same space group or with nearly the same lengths; other axes can also be typed in, and then only the cell shows
+     it (a refinement changes it by less than 3 % and 3°). Converted there and back, a phase often has a pair of axes
+     reversed: axes that a rotation of the group, or its inverse image, turns into each other are the same ones for a
+     powder. dsId: the dataset of the result, whose cell is the one to compare. */
+  function axesIssue(what, ph, made, sg, dsId) {
+    var M = axesChange(made.axes, ph.axes), group = M && resolveSG(sg.number, sg.hall);
+    var same = !M || !!group && group.ops.some(function (o) { return [1, -1].some(function (s) { return M.every(function (x, i) { return Math.abs(s * x - o.r[i]) < 1e-6; }); }); });
     var ds = byId(dsId), now = cellOf(ph, hasPhase(ds, ph) ? ds.p : ph.v), was = made.cell;
-    if (now && ['a', 'b', 'c'].every(function (k) { return Math.abs(now[k] / was[k] - 1) < 0.03; }) && ['alpha', 'beta', 'gamma'].every(function (k) { return Math.abs(now[k] - was[k]) < 3; }) &&
-        made.axes.every(function (x, i) { return Math.abs(x - ph.axes[i]) < 1e-6; })) return '';
+    if (same && now && ['a', 'b', 'c'].every(function (k) { return Math.abs(now[k] / was[k] - 1) < 0.03; }) && ['alpha', 'beta', 'gamma'].every(function (k) { return Math.abs(now[k] - was[k]) < 3; })) return '';
     function text(c) { return c ? [c.a, c.b, c.c].map(function (x) { return x.toFixed(3); }).join(', ') + ' Å' : 'unknown'; }
     return 'This ' + what + ' is in other axes than ' + ph.name + ' has now (a, b, c = ' + text(was) + ' then, ' + text(now) + ' now).';
   }
@@ -854,7 +870,6 @@ RV.state = (function () {
   function methodLabel(m) { return C.METHOD_LABELS[m] || m; }
   /* The method of a phase. Every dataset keeps the values of the phase; what changes is what the fit varies and where
      the intensities come from. To Rietveld, the scales are estimated from the patterns first. */
-  function setMethod(ph, m) { return setCalculation(m); }
   function calculationIssue(list) {
     list = list || selected();
     var empty = list.filter(function (d) { return !S.phases.some(function (p) { return hasPhase(d, p) && !S.disabledPhases.includes(p.key); }); });
@@ -862,7 +877,7 @@ RV.state = (function () {
     if (S.calculation !== 'rietveld') return '';
     try { if(typeof AtomicConstraints!=='undefined')S.phases.filter(function(p){return list.some(function(d){return hasPhase(d,p) && !S.disabledPhases.includes(p.key);});}).forEach(function(p){AtomicConstraints.definitions(p);}); } catch(e){return 'Atomic constraints: '+e.message;}
     var missing = S.phases.filter(function (p) { return !S.disabledPhases.includes(p.key) && !canRietveld(p) && list.some(function (d) { return hasPhase(d, p); }); });
-    if (missing.length) return 'Rietveld needs atoms for ' + missing.map(function (p) { return p.name; }).join(', ') + '. Add an atomic model in Phases, change assignments in Datasets, or choose Le Bail / WPPF in Solve.';
+    if (missing.length) return 'Rietveld needs atoms for ' + missing.map(function (p) { return p.name; }).join(', ') + '. Add an atomic model in Phases, change assignments in Datasets, or choose Le Bail / WPPF in Method.';
     var factors = [];
     list.forEach(function (ds) {
       var neutron = ds.inst.radiation === 'neutron';
@@ -955,29 +970,38 @@ RV.state = (function () {
     phaseChanged(ph);
     return label;
   }
-  // returns true when the phase lost its last atom and went from Rietveld to Le Bail
+  /* An atom put on another site (from siteOf). The site belongs to the phase, with its multiplicity and its free
+     coordinates, so the atom moves in every dataset that holds the phase too, with every method. Returns these datasets. */
+  function moveAtom(ph, at, site) {
+    var held = holdersOf(ph);
+    at.site = site;
+    [ph.v].concat(held.map(function (d) { return d.p; }), held.reduce(function (o, d) { return o.concat(Object.keys(d.calculations || {}).map(function (m) { return d.calculations[m].p; })); }, [])).forEach(function (v) {
+      ['x', 'y', 'z'].forEach(function (c, i) { v[ph.key + '.' + at.label + '.' + c] = site.pos[i]; });
+    });
+    phaseChanged(ph);
+    return held;
+  }
   function removeAtom(ph, label) {
     ph.atoms = ph.atoms.filter(function (a) { return a.label !== label; });
     var gone=[];ph.constraints=AtomicConstraints.withoutAtom(ph.constraints || [],label,gone);
     if(gone.length){gone.forEach(function(t){RV.ui.log('Atomic constraints of '+ph.name+': '+t+' dropped, its total no longer applies without '+label+'.','warn');});RV.ui.toast(gone.length+' constraint equation'+(gone.length===1?'':'s')+' of '+ph.name+' dropped with '+label+': re-enter '+(gone.length===1?'it':'them')+' for the remaining atoms if wanted (see the Log).','warn');}
-    dropStoredLinks(function(id,n){return String(n).indexOf(ph.key+'.'+label+'.')===0;});
-    var switched = false;
+    function mine(n) { return n.indexOf(ph.key + '.' + label + '.') === 0; }
+    dropNames(mine, mine);
     phaseChanged(ph);
-    return switched;
   }
-  /* The atoms of a phase replaced by the sites of a structure solution (the Solve tab), in the phase and in every
+  /* The atoms of a phase replaced by the sites of a structure solution (the Structure tab), in the phase and in every
      dataset: the old ones leave the values, fit flags, uncertainties, the memory of names, the limits and the shared
      flags, so the new ones start from the solution rather than from what an atom of the same label held before.
      atoms: [{ label, type, x, y, z, occ, B }]; cell: the cell the positions were found in (for the site tolerance). */
   function replaceAtoms(ph, atoms, cell) {
     function mine(n) { var c = C.classify(n); return c.kind === 'atom' && c.phase === ph.key; }
     function drop(m) { if (m) Object.keys(m).forEach(function (n) { if (mine(n)) delete m[n]; }); }
-    [ph.v, ph.fit, S.shared, S.limits].forEach(drop);
+    [ph.v, ph.fit].forEach(drop); dropNames(mine, mine);
     S.datasets.forEach(function (ds) { [ds.p, ds.fit, ds.esd, ds.mem, ds.apart].forEach(drop); });
     S.datasets.forEach(function (ds) { Object.keys(ds.calculations || {}).forEach(function (m) {
       var b = ds.calculations[m]; [b.p, b.fit, b.esd].forEach(drop); b.stats = null; b.ints = null;
     }); });
-    ph.atoms = [];ph.constraints=[]; S.parameterLinks = S.parameterLinks.filter(function (l) { return !mine(l.source.name) && !mine(l.target.name); }); dropStoredLinks(function (id, n) { return mine(n); });
+    ph.atoms = [];ph.constraints=[];
     var used = new Set(), c = cell || cellOf(ph, ph.v);
     atoms.forEach(function (a) { addAtomTo(ph, a, c, used); });
     S.datasets.forEach(function (ds) { ds.stats = null; ds.esd = {}; });
@@ -1046,13 +1070,14 @@ RV.state = (function () {
     });
     function mine(n) { var c = C.classify(n); return c.kind === 'atom' && c.phase === ph.key; }
     function drop(m) { if (m) Object.keys(m).forEach(function (n) { if (mine(n)) delete m[n]; }); }
-    [ph.v, ph.fit, S.shared, S.limits].forEach(drop);
+    [ph.v, ph.fit].forEach(drop);
     S.datasets.forEach(function (ds) {
       [ds.p, ds.fit, ds.esd, ds.mem, ds.apart].forEach(drop);
       Object.keys(ds.calculations || {}).forEach(function (m) { var b = ds.calculations[m]; [b.p, b.fit, b.esd].forEach(drop); b.stats = null; b.ints = null; b.esd = {}; });
     });
-    var links = S.parameterLinks.length;
-    S.parameterLinks = S.parameterLinks.filter(function (l) { return !mine(l.source.name) && !mine(l.target.name); }); dropStoredLinks(function (id, n) { return mine(n); });
+    // in other axes the limits and links of the cell go too: a limit of c would hold another edge
+    var turned = !!axesChange([1, 0, 0, 0, 1, 0, 0, 0, 1], P);
+    var gone = dropNames(mine, function (n) { var c = C.classify(n); return mine(n) || turned && c.kind === 'cell' && c.phase === ph.key; });
     var constraints = (ph.constraints || []).length;
     // the new group
     ph.sg = { number: sg.number, symbol: sg.symbol, hall: sg.hall, system: sg.system, laue: sg.laue, setting: sg.setting, uniqueAxis: sg.uniqueAxis };
@@ -1084,7 +1109,7 @@ RV.state = (function () {
     });
     S.datasets.forEach(function (ds) { ds.stats = null; ds.esd = {}; ds.ints = null; });
     phaseChanged(ph);
-    return { datasets: nDatasets, banks: nBanks, linksDropped: links - S.parameterLinks.length, constraintsDropped: constraints };
+    return { datasets: nDatasets, banks: nBanks, linksDropped: gone.links, limitsDropped: gone.limits, constraintsDropped: constraints };
   }
 
   // ---------------------------------------------------------------- values
@@ -1121,6 +1146,21 @@ RV.state = (function () {
     if(tv){ph.v=tv;if(c.kind==='atom')syncTemplate(ph);}
     RV.bus.emit('params',{name:name});return true;
   }
+  /* The dependent values of the parameter links, from their sources as they are now: after a fit or an edit that changed a
+     source. A dataset whose value changes loses its results, which are of the old value. Returns these datasets. */
+  function followLinks() {
+    if (!S.parameterLinks.length) return [];
+    var plan;
+    try { plan = AtomicConstraints.prepare({ phases: phaseDefs(), datasets: S.datasets.map(function (d) { return { id: d.id, phases: d.phases }; }), values: S.datasets.map(function (d) { return Object.assign({}, d.p); }), parameterLinks: S.parameterLinks, limits: S.limits }); }
+    catch (e) { RV.ui.log('Parameter links: ' + e.message, 'warn'); return []; }
+    return S.datasets.filter(function (d, i) {
+      var moved = S.parameterLinks.map(function (l) { return l.target; }).filter(function (t) { var v = plan.values[i][t.name]; return t.datasetId === d.id && own(d.p, t.name) && Number.isFinite(v) && !(Math.abs(v - d.p[t.name]) <= 1e-12 * Math.max(1, Math.abs(v))); });
+      if (!moved.length) return false;
+      moved.forEach(function (t) { d.p[t.name] = plan.values[i][t.name]; });
+      d.stats = null; d.esd = {}; d.ints = null; syncSites(d); invalidate(d);
+      return true;
+    });
+  }
   function setFit(name, on, list) {
     var c=C.classify(name),ph=c.phase?phaseByKey(c.phase):null,names=[name];
     if(ph && S.calculation==='rietveld')AtomicConstraints.normalizeAll(ph.constraints).forEach(function(rule){
@@ -1136,7 +1176,7 @@ RV.state = (function () {
     list.forEach(function (ds) {
       if (ds === from) return;
       Object.keys(from.p).forEach(function (n) { if (own(ds.p, n)) { if(values!==false)ds.p[n] = from.p[n]; if(flags!==false)ds.fit[n] = from.fit[n]; } });
-      ds.stats = null; ds.esd = {}; ds.ints = null;
+      if (values !== false) { ds.stats = null; ds.esd = {}; ds.ints = null; }
     });
     // the copied values follow the atomic constraints and parameter links of the datasets they land in
     if (values !== false && typeof AtomicConstraints !== 'undefined' && (S.parameterLinks.length || S.phases.some(function (ph) { return ph.method === 'rietveld' && ph.constraints && ph.constraints.length; }))) {
@@ -1146,7 +1186,7 @@ RV.state = (function () {
         if (!plan.valid(plan.values)) RV.ui.toast('The copied values put a constrained or linked parameter outside its limits; check the limits before fitting.', 'warn');
       } catch (e) { RV.ui.toast('Values copied, but they do not satisfy the constraints or links: ' + e.message, 'warn'); }
     }
-    list.forEach(function (ds) { if (ds !== from) invalidate(ds); });
+    if (values !== false) list.forEach(function (ds) { if (ds !== from) invalidate(ds); });
     RV.bus.emit('params', {});
   }
 
@@ -1389,7 +1429,7 @@ RV.state = (function () {
       ds.ints = res.intensities ? res.intensities[d] : null;
       ds.stats = Object.assign(shortStats(st), { ok: true, modelVersion:res.modelVersion, calculation:S.calculation, msg: res.msg, iter: res.iter, nVar: nVar, nInt: st.nInt || 0, chi2red: st.chi2 / Math.max(1, st.n - nPar),
                                                  refinementNames:job.vars.filter(function(vr){return vr.d===d || vr.d===-1 && (!vr.ds || vr.ds.indexOf(d)>=0);}).map(function(vr){return vr.name;}),
-                                                 constraintWarnings:res.constraintWarnings || [], uncertaintyIssues: res.uncertaintyIssues ? res.uncertaintyIssues[d] : {}, fitWarnings:res.fitWarnings ? res.fitWarnings[d] : [], covarianceOK:res.covarianceOK, global: !!global, globalSummary: overall, globalChi2red: global ? res.chi2red : null, nSets: list.length,
+                                                 constraintWarnings:res.constraintWarnings || [], uncertaintyIssues: res.uncertaintyIssues ? res.uncertaintyIssues[d] : {}, fitWarnings:res.fitWarnings ? res.fitWarnings[d] : [], covarianceOK:res.covarianceOK, global: !!global, globalSummary: overall, globalChi2red: global ? res.chi2red : null,
                                                  anomalousData:cloneCalculation(job.datasets[d].anomalousData || null), algorithm: res.algorithm || 'lm', effectiveAlgorithm: res.effectiveAlgorithm || 'lm', pt: res.pt || null, maxIter: job.maxIter, tol: job.tol, ms: res.ms, weight: S.settings.weight });
       invalidate(ds);
     });
@@ -1705,7 +1745,7 @@ RV.state = (function () {
 
   return {
     S: S, ANODES: ANODES, defaultInst: defaultInst, instCopy: instCopy, cleanInst: cleanInst, mergeRegions: mergeRegions, excluded: excluded,
-    backgroundType:backgroundType, anchorValue: anchorValue, autoAnchors: autoAnchors, simulate: simulate, canRietveld: canRietveld, methodLabel: methodLabel, setMethod: setMethod,
+    backgroundType:backgroundType, anchorValue: anchorValue, autoAnchors: autoAnchors, simulate: simulate, canRietveld: canRietveld, methodLabel: methodLabel,
     setPresetDefault: setPresetDefault,
     polK: polK, anodeOf: anodeOf, defaults: defaults, restore: restore, store: store, load: load, validLink: validLink,
     refinementOptions: refinementOptions, restoreRefinementOptions: restoreRefinementOptions, setSetting: setSetting, resetSettings: resetSettings, validSetting: validSetting,
@@ -1717,8 +1757,8 @@ RV.state = (function () {
     selectIds: selectIds, toggle: toggle, setFocus: setFocus, range: range, selectAll: selectAll, selected: selected, first: first,
     currentPhase: currentPhase, selectPhase: selectPhase, makePhase: makePhase, addAtomTo: addAtomTo, addPhase: addPhase, removePhase: removePhase,
     hasPhase: hasPhase, phasesIn: phasesIn, participatingPhases:participatingPhases, holdersOf: holdersOf, setPhaseIn: setPhaseIn,
-    phaseChanged: phaseChanged, renameAtom: renameAtom, removeAtom: removeAtom, replaceAtoms: replaceAtoms, setPhaseSG: setPhaseSG, convertPhase: convertPhase, validAxes: validAxes, axesIssue: axesIssue, allSettings: allSettings, cleanLabel: cleanLabel,
-    invalidate: invalidate, setParam: setParam, setFit: setFit, copyParams: copyParams,
+    phaseChanged: phaseChanged, renameAtom: renameAtom, moveAtom: moveAtom, removeAtom: removeAtom, replaceAtoms: replaceAtoms, setPhaseSG: setPhaseSG, convertPhase: convertPhase, validAxes: validAxes, axesChange: axesChange, samePlace: samePlace, axesIssue: axesIssue, allSettings: allSettings, cleanLabel: cleanLabel,
+    invalidate: invalidate, setParam: setParam, setFit: setFit, followLinks: followLinks, copyParams: copyParams,
     pointWeight: pointWeight, fitPoints: fitPoints, phaseDefs:phaseDefs, problemFor: problemFor, jobFor: jobFor, globalJob: globalJob, sharedStartConflicts:sharedStartConflicts, resolveSharedStarts:resolveSharedStarts, fitNames: fitNames, calcFor: calcFor,
     estimateScales: estimateScales, applyResult: applyResult, fitStatus: fitStatus,
     calculationIssue: calculationIssue, setCalculation: setCalculation, saveCalculation: saveCalculation, projectJSON: projectJSON, prepareProject: prepareProject, commitProject: commitProject, setBusy: setBusy
@@ -1755,20 +1795,18 @@ RV.history = (function () {
   }
   function apply(st) {
     S.datasets = st.datasets.map(function (r) {
-      return { calculations: copyBanks(r.calculations), id: r.id, dataKey:r.dataKey, color:r.color || null, name: r.name, tth: r.tth, y: r.y, sig: r.sig, weights: r.weights, step: r.step, inst: RV.state.instCopy(r.inst), phases: r.phases.slice(), apart: copy(r.apart) || {}, p: copy(r.p), fit: copy(r.fit), esd: copy(r.esd), stats: r.stats, mem: copy(r.mem), calc: null, ints: r.ints || null, sim: r.sim || null };
+      return { calculations: copyBanks(r.calculations), id: r.id, dataKey:r.dataKey, color:r.color || null, name: r.name, tth: r.tth, y: r.y, sig: r.sig, weights: r.weights, step: r.step, inst: RV.state.instCopy(r.inst), phases: r.phases.slice(), apart: copy(r.apart), p: copy(r.p), fit: copy(r.fit), esd: copy(r.esd), stats: r.stats, mem: copy(r.mem), calc: null, ints: r.ints || null, sim: r.sim || null };
     });
     S.phases = st.phases.map(function (p) {
       return { key: p.key, color: p.color || null, name: p.name, method: p.method, sg: copy(p.sg), ops: p.ops, wyckoff: p.wyckoff, axes: p.axes.slice(), profileType: p.profileType, separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening), poDir: p.poDir.slice(),
                constraints:JSON.parse(JSON.stringify(p.constraints || [])), restraints:RV.restraintsOf(p.restraints), provenance:p.provenance || null, atoms: p.atoms.map(function (a) { return { label: a.label, type: a.type, site: a.site }; }), v: copy(p.v), fit: copy(p.fit) };
     });
-    S.disabledPhases=st.disabledPhases || [];S.parameterLinks=st.parameterLinks || [];if(RV.fitHistory)RV.fitHistory.undoTo(st.fitHistory);
-    S.calculation = st.calculation || 'lebail'; S.calculationOptions = JSON.parse(JSON.stringify(st.calculationOptions || {}));
-    if (st.calculationSettings) {
-      ['weight', 'bkgN', 'nAnchors'].forEach(function (k) { S.settings[k] = st.calculationSettings[k]; });
-      S.settings.inst = RV.state.instCopy(st.calculationSettings.inst);
-    }
+    S.disabledPhases=st.disabledPhases;S.parameterLinks=st.parameterLinks;if(RV.fitHistory)RV.fitHistory.undoTo(st.fitHistory);
+    S.calculation = st.calculation; S.calculationOptions = JSON.parse(JSON.stringify(st.calculationOptions));
+    ['weight', 'bkgN', 'nAnchors'].forEach(function (k) { S.settings[k] = st.calculationSettings[k]; });
+    S.settings.inst = RV.state.instCopy(st.calculationSettings.inst);
     RV.state.restoreRefinementOptions(st.refinement);
-    S.settings.maxIter = st.maxIter == null ? S.settings.maxIter : st.maxIter; S.settings.tol = st.tol == null ? S.settings.tol : st.tol;
+    S.settings.maxIter = st.maxIter; S.settings.tol = st.tol;
     RV.state.store('settings', S.settings);
     RV.state.store('fitmode', st.fitmode || 'single');
     RV.bus.emit('fitmode'); RV.bus.emit('settings', '*');

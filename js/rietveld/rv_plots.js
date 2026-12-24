@@ -15,7 +15,6 @@ RV.plots = (function () {
   function colorVar(ds) { return ds.color ? color(ds) : RV.theme.seriesVar(ds.id - 1); }
   function phaseColor(i) { if (S.phases[i] && /^#[0-9a-f]{6}$/i.test(S.phases[i].color || '')) return S.phases[i].color; var p = RV.theme.get().phases; return p[i % p.length]; }
   function phaseVar(i) { return S.phases[i] && S.phases[i].color ? phaseColor(i) : RV.theme.phaseVar(i); }
-  function phaseIndex(key) { for (var i = 0; i < S.phases.length; i++) if (S.phases[i].key === key) return i; return 0; }
   function fmtI(v) { if (!Number.isFinite(v)) return '—'; var a = Math.abs(v); return a >= 1e6 || (a < 1e-2 && a > 0) ? v.toExponential(3) : String(+v.toPrecision(6)); }
   function dOf(ds, tth) { return ds.inst.lambda1 / (2 * Math.sin(tth * Math.PI / 360)); }
 
@@ -51,9 +50,9 @@ RV.plots = (function () {
     return h+sub;
   }
   function tipDiff(s, i) {
-    var c = s.calc, t = c.tth[i];
+    var c = s.calc, t = c.tth[i], k = indexIn(s.ds.tth, t), w = k >= 0 && RV.state.S.settings.weight !== 'unit' ? RV.state.pointWeight(s.ds, k) : 0;   // 1 / σ²
     return '<b>' + esc(s.ds.name) + '</b><br>2θ = ' + t.toFixed(4) + '°<br>obs − calc = ' + fmtI(c.yobs[i] - c.ycalc[i]) +
-           (c.yobs[i] > 0 ? ' <span class="muted">(' + ((c.yobs[i] - c.ycalc[i]) / Math.sqrt(c.yobs[i])).toFixed(2) + ' σ)</span>' : '');
+           (w > 0 ? ' <span class="muted">(' + ((c.yobs[i] - c.ycalc[i]) * Math.sqrt(w)).toFixed(2) + ' σ)</span>' : '');
   }
   function tipTick(s, i) {
     var r = s.refl[i], m = s.phase.method, h = '<b>' + esc(s.phase.name) + '</b> (' + r.h + ' ' + r.k + ' ' + r.l + ')' + (s.ds && plotted().length > 1 ? ' <span class="muted">in ' + esc(s.ds.name) + '</span>' : '') +
@@ -191,7 +190,7 @@ RV.plots = (function () {
         list.length > 1 && S.settings.showTicks && S.phases.length ? ticksNote(list) : '';
     }
   }
-  // where the ticks come from: "Reflection ticks of A", or "Reflection ticks: P1 in A, P2 in B" when the phases differ
+  // where the ticks come from
   function ticksNote(list) { return 'Each phase row contains reflection positions from all ' + list.length + ' plotted datasets; hover a tick to identify its dataset.'; }
   function refresh(auto) {
     if (auto) needAuto = true;
@@ -274,5 +273,5 @@ RV.plots = (function () {
   }
 
   return { init: init, refresh: refresh, show: show, autoscale: autoscale, exportPNG: exportPNG, redrawAll: redrawAll, plotted: plotted, build: build, legendIndices:legendIndices, backgroundAt:backgroundAt, backgroundSubtracted:backgroundSubtracted, anchorAt:anchorAt,
-           color: color, colorVar: colorVar, phaseColor: phaseColor, phaseVar: phaseVar, phaseIndex: phaseIndex, _plots: P };
+           color: color, colorVar: colorVar, phaseColor: phaseColor, phaseVar: phaseVar, _plots: P };
 })();

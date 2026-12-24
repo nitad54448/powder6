@@ -551,7 +551,7 @@ function wyZFeasible(Z, job, symops) {
  * Z, and a filter that pretended otherwise would be discarding the true answer
  * to save time.
  *
- * @returns {{step: number, g: number, why: string}}
+ * @returns {{step: number, why: string}}
  *   step  Z must be a multiple of this. 1 means the group constrains nothing.
  *   why   a sentence for the log, empty when step is 1.
  */
@@ -560,28 +560,28 @@ function wyZStepFromGroup(wyckoffTable, formula) {
     const mults = (wyckoffTable || [])
         .map(w => w && w.multiplicity)
         .filter(m => Number.isFinite(m) && m > 0);
-    if (!mults.length) return { step: 1, g: 1, why: '' };
+    if (!mults.length) return { step: 1, why: '' };
 
     const g = mults.reduce((a, b) => gcd2(a, b));
-    if (g <= 1) return { step: 1, g, why: '' };
+    if (g <= 1) return { step: 1, why: '' };
 
     let comp;
     try { comp = parseFormula(formula, 1); }
-    catch (e) { return { step: 1, g, why: '' }; }
+    catch (e) { return { step: 1, why: '' }; }
 
     // A FRACTIONAL SUBSCRIPT VOIDS THE ARGUMENT. The whole derivation is in
     // integers; a solid solution written Fe0.5Ni0.5 has no divisibility
     // statement to make, and inventing one would exclude real values of Z.
-    if (!comp.every(c => Number.isInteger(c.count))) return { step: 1, g, why: '' };
+    if (!comp.every(c => Number.isInteger(c.count))) return { step: 1, why: '' };
 
     let step = 1;
     for (const c of comp) {
         const need = g / gcd2(g, c.count);          // Z must be a multiple of this
         step = step * need / gcd2(step, need);       // lcm
     }
-    if (step <= 1) return { step: 1, g, why: '' };
+    if (step <= 1) return { step: 1, why: '' };
 
-    return { step, g, why:
+    return { step, why:
         `Every Wyckoff multiplicity in this setting is a multiple of ${g}, and each ` +
         `element's atom count is a sum of multiplicities, so Z must be a multiple ` +
         `of ${step}.` };
@@ -669,11 +669,8 @@ function wyAutoZ(cell, symops, job, bounds) {
     const inWindow = Math.max(0, zHi - Math.max(1, zLo) + 1);
     skippedByGroup = Math.max(0, inWindow - tried.length);
     return { list, tried, mass, zLo, zHi, volume: vol, rhoLo, rhoHi, emptyWindow,
-             zStep: step, zStepWhy: zStep.why, zStepG: zStep.g,
-             skippedByGroup,
-             // The smallest Z the GROUP allows at all, so a window that admits
-             // none of them can say what it would have to reach to admit one.
-             groupMinZ: step };
+             zStep: step, zStepWhy: zStep.why,
+             skippedByGroup };
 }
 
 /**
@@ -1308,8 +1305,7 @@ if (constraintBreak) {
         skipped:
             `the refined coordinates broke a final distance or ` +
             `coordination constraint (${constraintBreak}), so the ` +
-            `search positions were kept`,
-        rejectedR: r.R
+            `search positions were kept`
     };
 } else if (!r.error) {
 

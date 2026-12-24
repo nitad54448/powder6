@@ -19,7 +19,7 @@
         C.instrumentProfileParams(profileType).forEach(([n,v])=>values['inst.'+n]=v);
         Object.assign(values,{'p1.C1.x':.13,'p1.C1.y':.21,'p1.C1.z':.32,'p1.C1.occ':1,'p1.C1.B':.5});
         if(C.usesSeparatedProfile(ph)) Object.assign(values,{'p1.size':.2,'p1.sizeAxial':.4,'p1.sizeB':.3,'p1.sizeC':.45,'p1.rotA':13,'p1.rotB':21,'p1.rotC':33,'p1.strain':150,'p1.strainAxial':230,'p1.S400':4,'p1.S040':5,'p1.S004':6,'p1.sizeMix':.6,'p1.strainMix':.4});
-        const ds={id:1,tth:Float64Array.from({length:160},(_,i)=>8+i*.35),y:new Float64Array(160),w:new Float64Array(160).fill(.01),lambda1:1.540598,lambda2:1.544,ratio:.5,polK:.83,radiation:options.neutron?'neutron':'xray',bkgType:options.spline?'spline':'cheb',bkgN:2,bkgX:options.spline?[8,20,40,63.65]:[],minFwhm:.07,phases:['p1']};
+        const ds={id:1,tth:Float64Array.from({length:160},(_,i)=>8+i*.35),y:new Float64Array(160),w:new Float64Array(160).fill(.01),lambda1:1.540598,lambda2:1.544,ratio:.5,polK:.83,radiation:options.neutron?'neutron':'xray',resolutionType:profileType==='gsas_cw'?'tch_aniso':profileType,bkgType:options.spline?'spline':'cheb',bkgN:2,bkgX:options.spline?[8,20,40,63.65]:[],minFwhm:.07,phases:['p1']};
         if(options.spline)Object.assign(values,{bga0:12,bga1:15,bga2:11,bga3:18});
         const names=['p1.a','p1.b','p1.c','zero','disp','transp',options.spline?'bga1':'bkg0'];
         if(method==='rietveld')names.push('p1.scale','p1.po','p1.C1.x','p1.C1.y','p1.C1.z','p1.C1.B','p1.C1.occ');

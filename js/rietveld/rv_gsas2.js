@@ -114,9 +114,17 @@ RV.gsas2 = (function () {
     var phs = St.phasesIn(ds), sep = null, i, ph, p = ds.p, k, g = function (n) { return Number.isFinite(p[k + n]) ? p[k + n] : 0; };
     for (i = 0; i < phs.length; i++) if (C.usesSeparatedProfile(phs[i])) { sep = phs[i]; break; }
     if (sep || !phs.length) {
-      var v = {};
-      C.INSTRUMENT_PROFILE.forEach(function (q) { v[q[0]] = Number.isFinite(p['inst.' + q[0]]) ? p['inst.' + q[0]] : q[1]; });
+      var v = {}, type = ds.inst.resolutionType;
+      C.ALL_INSTRUMENT_PROFILE.forEach(function (q) { v[q[0]] = Number.isFinite(p['inst.' + q[0]]) ? p['inst.' + q[0]] : q[1]; });
       if (!sep) notes.push('No phase in this dataset: the instrument coefficients are the program defaults.');
+      if (type === 'split_pvoigt') {
+        notes.push('The split pseudo-Voigt of the instrument has no GSAS-II counterpart: the left and right widths are averaged, so the asymmetry is lost. GSAS-II computes its own mixing from the widths, so eta is not carried.');
+        return { U: (v.U_L + v.U_R) / 2, V: (v.V_L + v.V_R) / 2, W: (v.W_L + v.W_R) / 2, X: (v.X_L + v.X_R) / 2, Y: 0, Z: 0, SL: 0, HL: 0 };
+      }
+      if (type === 'simple_pvoigt') {
+        notes.push('GSAS-II computes the mixing of the pseudo-Voigt from the widths, so the eta of the instrument is not carried.');
+        return { U: v.U, V: v.V, W: v.W, X: v.X, Y: v.Y, Z: v.Z, SL: 0, HL: 0 };
+      }
       return { U: v.U, V: v.V, W: v.W, X: v.X, Y: v.Y, Z: v.Z, SL: v.SL, HL: v.HL };
     }
     ph = phs[0]; k = ph.key + '.';
@@ -204,7 +212,8 @@ RV.gsas2 = (function () {
     });
     readme.push('Datasets');
     list.forEach(function (ds, n) {
-      var dnotes = [], base = unique(safeName(ds.name, 'dataset'), usedData, '.xye'), ip = instprmOf(ds, dnotes), phs = St.phasesIn(ds);
+      var dnotes = [], base = unique(safeName(ds.name, 'dataset'), usedData, '.xye'), ip = instprmOf(ds, dnotes), held = St.phasesIn(ds), phs = held.filter(function (ph) { return S.disabledPhases.indexOf(ph.key) < 0; });
+      held.forEach(function (ph) { if (phs.indexOf(ph) < 0) dnotes.push(ph.name + ' is excluded in Method and took no part in the calculation of this pattern. Its CIF is in phases/.'); });
       files.push({ name: 'data/' + base + '.xye', data: xyeOf(ds) });
       files.push({ name: 'data/' + base + '.instprm', data: ip.text });
       readme.push('', '[' + (n + 1) + '] ' + ds.name + '   (data/' + base + '.xye with data/' + base + '.instprm)');

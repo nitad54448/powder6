@@ -68,7 +68,7 @@ RV.Plot2D = (function () {
       host.appendChild(this.tip);
       this._bind();
       var self = this;
-      if (window.ResizeObserver) { this.ro = new ResizeObserver(function () { self.resize(); }); this.ro.observe(host); }
+      if (window.ResizeObserver) new ResizeObserver(function () { self.resize(); }).observe(host);
     }
     this.resize();
   }
@@ -78,7 +78,7 @@ RV.Plot2D = (function () {
     var w = this.host ? this.host.clientWidth : this.o.width, h = this.host ? this.host.clientHeight : this.o.height;
     if (!w || !h) return;
     var T = RV.theme.get(), k = T.fontSize / 11, kt = T.titleSize / 12;
-    var m = this.o.margin || { l: Math.round(52 * k + 18 * kt), r: Math.round(14 * k), t: Math.round(10 * k), b: Math.round(this.o.xlabel ? 24 * k + 16 * kt : 22 * k) };
+    var m = { l: Math.round(52 * k + 18 * kt), r: Math.round(14 * k), t: Math.round(10 * k), b: Math.round(this.o.xlabel ? 24 * k + 16 * kt : 22 * k) };
     var dpr = this.host ? (window.devicePixelRatio || 1) : (this.o.scale || 1);
     this.W = w; this.H = h; this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr);
@@ -87,12 +87,10 @@ RV.Plot2D = (function () {
     if (this.view && this.auto) { this.autoscale(true); return; }
     this.draw();
   };
-  P.setOptions = function (o) { Object.assign(this.o, o); this.resize(); };
   P.setSeries = function (list, keep) {
     this.series = list || [];
     if (!keep || this.auto || !this.view) this.autoscale(true); else this.draw();
   };
-  P.tx = function (v) { return v; };
   P.ty = function (v) { return this.o.ylog ? (v > 0 ? Math.log10(v) : NaN) : this.o.ysqrt ? (v < 0 ? -Math.sqrt(-v) : Math.sqrt(v)) : v; };
   P.uy = function (a) { return this.o.ylog ? Math.pow(10, a) : this.o.ysqrt ? (a < 0 ? -a * a : a * a) : a; };
   P.px = function (a) { var b = this.box, v = this.view; return b.x0 + (a - v.x0) / (v.x1 - v.x0) * (b.x1 - b.x0); };
@@ -268,7 +266,7 @@ RV.Plot2D = (function () {
       if (anchor) { self.auto = false; self.tip.hidden = true; self.hoverPt = null; }
       e.preventDefault();
     });
-    window.addEventListener('mousemove', self._winMove = function (e) {
+    window.addEventListener('mousemove', function (e) {
       var d = self.drag;
       if (!d) return;
       var p = pos(e);
@@ -285,7 +283,7 @@ RV.Plot2D = (function () {
       }
       self.draw();
     });
-    window.addEventListener('mouseup', self._winUp = function (e) {
+    window.addEventListener('mouseup', function (e) {
       var d = self.drag;
       if (!d) return;
       self.drag = null;
@@ -313,12 +311,11 @@ RV.Plot2D = (function () {
         if (self.o.onView) self.o.onView(self.view);
       } else if (!d.moved) {
         var hit = self.legendHits.filter(function (h2) { return d.x >= h2.x0 && d.x <= h2.x1 && d.y >= h2.y0 && d.y <= h2.y1; })[0];
-        if (hit) { if (self.hidden.has(hit.group)) self.hidden.delete(hit.group); else self.hidden.add(hit.group); self.draw(); if (self.o.onLegend) self.o.onLegend(); }
-        else if (self.o.onClick) { var dv = self.dataAt(d.x, d.y); self.o.onClick(dv[0], dv[1]); }
+        if (hit) { if (self.hidden.has(hit.group)) self.hidden.delete(hit.group); else self.hidden.add(hit.group); self.draw(); }
       }
     });
     cv.addEventListener('dblclick', function () { self.hidden.clear(); self.autoscale(); });
-    window.addEventListener('keydown', self._winKey = function (e) {
+    window.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape' || !self.drag || self.drag.mode !== 'anchor') return;
       var d = self.drag; self.drag = null;
       if (self.o.onAnchorEnd) self.o.onAnchorEnd(d.anchor, 0, 0, false);
@@ -439,12 +436,5 @@ RV.Plot2D = (function () {
     return best;
   };
   P.dataAt = function (px, py) { return [this.ix(px), this.uy(this.iy(py))]; };
-  P.toDataURL = function () { return this.canvas.toDataURL('image/png'); };
-  P.destroy = function () {
-    if (this._winMove) window.removeEventListener('mousemove', this._winMove);
-    if (this._winUp) window.removeEventListener('mouseup', this._winUp);
-    if (this._winKey) window.removeEventListener('keydown', this._winKey);
-    if (this.ro) this.ro.disconnect();
-  };
   return Plot2D;
 })();

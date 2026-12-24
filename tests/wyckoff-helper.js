@@ -4,7 +4,7 @@
   try{
     var w=iframe.contentWindow,deadline=Date.now()+20000;
     while(!w.RV || !w.RV.state || !w.RV.state.S.sgReady || !w.RV.state.S.tables){if(Date.now()>deadline)throw Error('Startup timeout');await new Promise(function(r){setTimeout(r,30);});}
-    var RV=w.RV,doc=w.document,errors=[];
+    var RV=w.RV,doc=w.document,errors=[];await RV.solve.gpuReady(); // its end draws the panel again, with other buttons
     w.addEventListener('error',function(e){errors.push(e.message);});
     var frame=function(){return new Promise(function(r){w.requestAnimationFrame(function(){w.requestAnimationFrame(r);});});};
     function check(ok,name){if(!ok)throw Error(name);results.push({name:name,pass:true});out.textContent=JSON.stringify(results);}

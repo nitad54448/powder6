@@ -40,11 +40,10 @@ RV.project = (function(){
     if(savedSnapshot===null)return !!(S.datasets.length || S.phases.length);
     return snapshot()!==savedSnapshot;
   }
-  // saved as the first; both are opened
-  var EXTENSIONS=['.project','.archive'];
+  var EXTENSION='.project';
   // how long after a click the file dialog can still be opened: the browser gives about 5 s
   var CLICK_MS=4000;
-  function isProjectName(name){return EXTENSIONS.some(function(e){return String(name || '').toLowerCase().slice(-e.length)===e;});}
+  function isProjectName(name){return String(name || '').toLowerCase().slice(-EXTENSION.length)===EXTENSION;}
   // a zip holding project.json, whatever the file is called (a pattern format may be a zip too: it has no project.json)
   async function isProjectArchive(buffer){
     var b=new Uint8Array(buffer,0,Math.min(4,buffer.byteLength));
@@ -212,7 +211,7 @@ RV.project = (function(){
     var size=(output.byteLength/1000000).toFixed(2)+' MB';
     // The browser opens its file dialog for a few seconds after a click only: a project that took longer asks for another.
     if(hasPicker && Date.now()-clicked>CLICK_MS && !await ui.confirm('The project is ready ('+size+'). Choose the file name and folder.','Choose file…',false,'Save project')){ui.toast('Project not saved (cancelled).','info');return;}
-    try{target=await ui.chooseSaveTarget('powder6_'+ui.fileStamp()+EXTENSIONS[0],'application/zip',{title:'Save project',description:'Powder 6 project',pickerId:'powder6-project',askName:false});}
+    try{target=await ui.chooseSaveTarget('powder6_'+ui.fileStamp()+EXTENSION,'application/zip',{title:'Save project',description:'Powder 6 project',pickerId:'powder6-project',askName:false});}
     catch(x){ui.toast('The project was not saved: the browser refused the file ('+(x && x.message || x)+').','err');return;}
     if(!target){ui.toast('Project not saved (cancelled).','info');return;}
     if(target.handle)markSaved(null);   // the chosen file is empty until it is written: until then nothing is saved
@@ -224,5 +223,5 @@ RV.project = (function(){
     }catch(x){failed(x,target.handle?' The file '+target.name+' may have been left empty; save again.':' Nothing was downloaded.');}
     finally{ui.progress(0,0);}
   }
-  return {FORMAT:FORMAT,VERSION:VERSION,formatIssue:formatIssue,extractionKeys:extractionKeys,pack:pack,unpack:unpack,save:save,markSaved:markSaved,hasUnsavedChanges:hasUnsavedChanges,binary:binary,values:values,EXTENSIONS:EXTENSIONS,isProjectName:isProjectName,isProjectArchive:isProjectArchive};
+  return {FORMAT:FORMAT,VERSION:VERSION,formatIssue:formatIssue,extractionKeys:extractionKeys,pack:pack,unpack:unpack,save:save,markSaved:markSaved,hasUnsavedChanges:hasUnsavedChanges,binary:binary,values:values,EXTENSION:EXTENSION,isProjectName:isProjectName,isProjectArchive:isProjectArchive};
 })();

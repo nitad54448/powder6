@@ -111,7 +111,8 @@ RV.cmd = (function () {
   function havePhase() { return need(S.phases.length, 'No phase yet. Read CIF or make a new phase in Phases.'); }
   function haveSG() { return need(S.sgReady, S.sgLoading ? 'The space groups are still loading.' : 'The space-group database is not loaded: open index.html through a web server.'); }
   function sel() { return St.selected(); }
-  function datasetTargets() { var d=RV.workspace && RV.workspace.dataset();return d?[d]:[]; }
+  // the dataset of the open editor; the commands of the Data menu name the selected ones instead
+  function editedDataset() { var d=RV.workspace && RV.workspace.dataset();return d?[d]:[]; }
   function snapshot(label, opts) { RV.history.take(label, opts); }
   function baseName(n) { return String(n).replace(/\.[^./\\]+$/, ''); }
   function fmt(v) { return ui.fmt(v, 4); }
@@ -141,7 +142,7 @@ RV.cmd = (function () {
       var f = files[i], buf;
       try { buf = await ui.readBuffer(f); } catch (e) { ui.toast(f.name + ': ' + e.message, 'err'); continue; }
       if(!importReady(context))return;
-      // a project: named .project or .archive, or any zip holding project.json
+      // a project: named .project, or any zip holding project.json
       var isProject=RV.project.isProjectName(f.name) || await RV.project.isProjectArchive(buf);if(!importReady(context))return;
       if(isProject){try{var document=await RV.project.unpack(buf);if(!importReady(context))return;project={name:f.name,document:document};}catch(e){ui.toast(f.name+': '+e.message,'err');}continue;}
       var head = '';
@@ -481,8 +482,6 @@ RV.cmd = (function () {
     ui.toast('Phase ' + ph.name + ' deleted.', 'info');
   }
 
-  function setMethod(ph, m) { if (!S.busy) RV.app.calculation(m); }
-
   // phases>>p1&p2, phases>>all, phases>>none: the phases of the selected datasets (keys or names)
   function setPhasesOfSelection(arg) {
     if (!idle() || !haveSel()) return;
@@ -699,7 +698,7 @@ RV.cmd = (function () {
     if (doc.format !== PRESET_FORMAT) throw new Error('Expected a Powder 6 instrument calibration or peak-shape preset, not format ' + JSON.stringify(doc.format === undefined ? null : doc.format) + ' (expected ' + PRESET_FORMAT + ').');
     if (doc.version !== 2) throw new Error('Peak-shape preset version ' + doc.version + ' is not supported (expected 2).');
     if (!doc.parameters || !validType(doc.profileType)) throw new Error('The peak-shape preset has no parameters or an unknown profile type (' + doc.profileType + ').');
-    if (doc.separatedProfile === true || doc.profileType === 'gsas_cw') throw new Error('This is a sample-broadening preset. Load it from the active dataset; use Save instrument profile for instrument parameters.');
+    if (doc.separatedProfile === true || doc.profileType === 'gsas_cw') throw new Error('This is a sample-broadening preset, not an instrument profile. Drop it on the window to use it for the current phase.');
     var type = doc.profileType, P = doc.parameters, notes = [], values = {};
     function read(name, optional) {
       var raw = P['param-'+name.toLowerCase()];
@@ -733,10 +732,10 @@ RV.cmd = (function () {
 
   async function resolution(initialDocument, initialName) {
     if (!idle()) return;
-    var list = datasetTargets(), d = list[0], current = St.currentPhase();if(!d)return;
+    var list = editedDataset(), d = list[0], current = St.currentPhase();if(!d)return;
     RV.app.showTab('datasets');
     if (!current || !list.some(function(ds){return St.hasPhase(ds,current);})) current=St.phasesIn(d)[0] || null;
-    var activeType = d.inst.resolutionType || (current && current.profileType) || 'gsas_cw';
+    var activeType = d.inst.resolutionType;
     var loadedDocument = initialDocument ? calibrationOf(initialDocument) : null;
     if (loadedDocument) activeType = loadedDocument.profileType;
     var fields = [];
@@ -758,7 +757,7 @@ RV.cmd = (function () {
             body.querySelector('[data-key="'+field.key+'"]').closest('div').hidden = hidden;
             body.querySelector('label[for="f_'+field.key+'"]').hidden = hidden;
           });
-          body.querySelector('[data-res-profile]').textContent = (loadedDocument ? 'Detected profile: ' : 'Current profile: ') + C.PROFILE_LABELS[activeType==='gsas_cw'?'tch_aniso':activeType];
+          body.querySelector('[data-res-profile]').textContent = (loadedDocument ? 'Detected profile: ' : 'Current profile: ') + C.PROFILE_LABELS[activeType];
         }
         function showTargets(){if(!RV.workspace)return;var selected=RV.workspace.targets(body.querySelector('[data-key="targets"]').value),phases=S.phases.filter(function(p){return selected.some(function(d){return St.hasPhase(d,p);});});body.querySelector('[data-res-targets]').textContent='Apply to '+selected.length+' datasets · '+selected.slice(0,5).map(function(d){return d.name;}).join(', ')+(selected.length>5?' …':'')+'. Phase contributions: '+phases.map(function(p){return p.name;}).join(', ')+'.';}
         body.addEventListener('change',showTargets);showTargets();
@@ -804,7 +803,7 @@ RV.cmd = (function () {
   }
   function setInstrumentProfile(ds,type) {
     if(!idle() || !ds || !C.INSTRUMENT_PROFILE_TYPES.includes(type))return;
-    if((ds.inst.resolutionType==='gsas_cw'?'tch_aniso':ds.inst.resolutionType)===type && St.phasesIn(ds).every(C.usesSeparatedProfile))return;
+    if(ds.inst.resolutionType===type && St.phasesIn(ds).every(C.usesSeparatedProfile))return;
     var values={};C.instrumentProfileParams(type).forEach(function(p){values[p[0]]=Number.isFinite(ds.p['inst.'+p[0]])?ds.p['inst.'+p[0]]:p[1];});
     applyResolution([ds],type,values);
   }
@@ -828,6 +827,7 @@ RV.cmd = (function () {
       Object.keys(ds.calculations||{}).forEach(function(m){var bank=ds.calculations[m];coefficients.forEach(function(p){var n='inst.'+p[0];bank.p[n]=values[p[0]];/* Refinement flags belong to the calculation, not the calibration. */});bank.stats=null;bank.esd={};bank.ints=null;});
       ds.stats=null;ds.esd={};ds.ints=null;St.invalidate(ds);
     });
+    St.followLinks();
     RV.bus.emit('params',{});RV.bus.emit('data');ui.toast('Set '+C.PROFILE_LABELS[type]+' resolution for '+plural(list.length,'dataset')+'.','ok');
   }
 
@@ -869,9 +869,9 @@ RV.cmd = (function () {
     radiation.addEventListener('change',syncAnomalous);syncAnomalous();
     return function(){helpDialog.removeEventListener('click',chooseAngle);};
   }
-  async function instrument() {
+  async function instrument(chosen) {
     if (!idle()) return;
-    var list = datasetTargets(), d = list[0];if(!d)return;
+    var list = chosen || editedDataset(), d = list[0];if(!d)return;
     RV.app.showTab('datasets');
     var i = d.inst, cleanControls;
     var anodes = Object.keys(St.ANODES).map(function (k) { return [k, k + ' Kα1 ' + St.ANODES[k][0] + ', Kα2 ' + St.ANODES[k][1] + ' Å']; }).concat([['', 'Other wavelength']]);
@@ -938,9 +938,9 @@ RV.cmd = (function () {
     var points=ds.inst.bkgPoints.map(function(p,k){var q=Object.assign({},p);if(k===index)q[key]=value;return q;});
     return commitChebPoints(ds,points);
   }
-  async function background() {
+  async function background(chosen) {
     if (!idle()) return;
-    var list = datasetTargets(), d = list[0];if(!d)return;
+    var list = chosen || editedDataset(), d = list[0];if(!d)return;
     RV.app.showTab('datasets');
     var i = d.inst, placed = null;
     var v = await ui.prompt('Background', [
@@ -984,9 +984,9 @@ RV.cmd = (function () {
     ui.toast('All datasets use spline backgrounds. For ' + plural(list.length, 'dataset') + ': a spline through ' + (xs.length ? plural(xs.length, 'anchor') : 'anchors placed in each') + '. Their heights start at the data; tick them in this dataset’s Background group to refine them.', 'ok');
   }
   function regionsText(ex) { return ex.map(function (r) { return fmt6(r[0]) + ' ' + fmt6(r[1]); }).join('\n'); }
-  async function excludeRegions() {
+  async function excludeRegions(chosen) {
     if (!idle()) return;
-    var list = datasetTargets(), d = list[0];if(!d)return;
+    var list = chosen || editedDataset(), d = list[0];if(!d)return;
     RV.app.showTab('datasets');
     var result = null;
     var v = await ui.modal({
@@ -1220,22 +1220,6 @@ RV.cmd = (function () {
       await applyPreset(presetOf(doc), name);
     } catch (e) { ui.toast(name + ': ' + ((e && e.message) || e), 'err'); }
   }
-  async function loadPreset() {
-    if (!idle()) return;
-    var fs = await ui.pickFiles({ accept: '.json,application/json' });
-    if (!fs.length) return;
-    try { await applyPresetText(new TextDecoder().decode(await ui.readBuffer(fs[0])), fs[0].name); } catch (e) { ui.toast(fs[0].name + ': ' + e.message, 'err'); }
-  }
-  function savePreset() {
-    var ph = St.currentPhase();
-    if (!need(ph, 'No phase yet.')) return;
-    var ds = RV.workspace.dataset(), src = ds && St.hasPhase(ds,ph)?ds.p:ph.v, fit = ds && St.hasPhase(ds,ph)?ds.fit:ph.fit, P = {};
-    St.profileNames(ph).forEach(function (n) { var v = src[ph.key + '.' + n]; P['param-' + n.toLowerCase()] = Number.isFinite(v) ? (St.isSizeParam(n) ? String(Math.round(St.toDisplay(n,v))) : v.toFixed(4)) : '0'; P['fit-' + n.toLowerCase()] = !!fit[ph.key + '.' + n]; });
-    if (ds) { P['param-shft'] = (ds.p.disp || 0).toFixed(4); P['fit-shft'] = !!ds.fit.disp; P['param-trns'] = (ds.p.transp || 0).toFixed(6); P['fit-trns'] = !!ds.fit.transp; }
-    var doc = { broadening:C.broadeningConfig(ph.broadening), format: PRESET_FORMAT, version: 2, profileType: ph.profileType, separatedProfile: C.usesSeparatedProfile(ph), sizeUnit: 'nm', label: 'Sample broadening, ' + ph.name, savedAt: new Date().toISOString(), parameters: P };
-    ui.download(String(PRESET_FILES[ph.profileType] || 'profile.json').replace('_default', '_' + ph.name.replace(/[^\w-]+/g, '_')), JSON.stringify(doc, null, 2), 'application/json');
-    ui.toast('Saved the peak shape of ' + ph.name + (ds ? ' in ' + ds.name : '') + ' as a sample-broadening preset. Instrument calibration is saved separately using Profile.', 'ok');
-  }
   // the start values of new phases, from Voigt_default.json and its siblings next to the page; silent when absent.
   // ONE promise for the life of the page: the values are part of the saved document, so anything that compares or
   // writes the document (saving a project, opening one) must be able to wait for them instead of racing them.
@@ -1261,7 +1245,7 @@ RV.cmd = (function () {
   }
   function defaultPresetsReady() { return defaultPresets || loadDefaultPresets(); }
 
-  // ---------------------------------------------------------------- intensities for the Solve tab
+  // ---------------------------------------------------------------- intensities for the Structure tab
   /* The statistics, uncertainties and intensities of a dataset at its current values, with the ticked parameters
      integrated out (a worker job that does not iterate). precision: { phase (index), maxRefl } adds the precision
      block of that phase's WPPF intensities. Resolves to the result of RVCore.refine, or null if stopped. */
@@ -1269,12 +1253,12 @@ RV.cmd = (function () {
   async function extract(ds, precision) {
     if (S.busy) throw new Error('a fit is running');
     var group=ds.stats && ds.stats.globalSummary, members=group && group.datasetIds && group.datasetIds.map(St.byId), selected=0;
-    if(members && !members.every(function(d){return d && d.stats && d.stats.globalSummary && d.stats.globalSummary.id===group.id;}))throw new Error('The complete global fit is no longer available. Refit its datasets before preparing global intensity uncertainties.');
+    if(members && !(group.refinementVars && group.refinementLimits && members.every(function(d){return d && d.stats && d.stats.globalSummary && d.stats.globalSummary.id===group.id;})))throw new Error('The complete global fit is no longer available. Refit its datasets before preparing global intensity uncertainties.');
     var job;
     if(members){
       job=St.problemFor(members);selected=members.indexOf(ds);
-      job.vars=group.refinementVars?JSON.parse(JSON.stringify(group.refinementVars)):St.globalJob(members).vars;
-      job.limits=group.refinementLimits?Object.fromEntries(Object.keys(group.refinementLimits).map(function(n){var p=group.refinementLimits[n];return [n,[p[0]==null?-Infinity:p[0],p[1]==null?Infinity:p[1]]];})):St.globalJob(members).limits;
+      job.vars=JSON.parse(JSON.stringify(group.refinementVars));
+      job.limits=Object.fromEntries(Object.keys(group.refinementLimits).map(function(n){var p=group.refinementLimits[n];return [n,[p[0]==null?-Infinity:p[0],p[1]==null?Infinity:p[1]]];}));
     }else job=St.jobFor(ds);
     job.type = 'extract';
     if (precision) {
@@ -1321,6 +1305,7 @@ RV.cmd = (function () {
     var list = sel();
     snapshot('estimating scales');
     var ok = list.filter(function (ds) { ds.stats = null; ds.esd = {}; return St.estimateScales(ds); }).length;
+    St.followLinks();
     RV.bus.emit('params', {});
     ui.toast('Scales and constant background estimated by linear least squares in ' + ok + ' of ' + plural(list.length, 'dataset') + '.', ok === list.length ? 'ok' : 'warn');
   }
@@ -1367,7 +1352,7 @@ RV.cmd = (function () {
     ui.toast(kind === 'none' ? 'Nothing ticked.' : 'Ticked ' + STEPS.slice(0, upto + 1).map(function (s) { return STEP_LABEL[s]; }).join(', then ') + ': ' + plural(n, 'parameter') + (list.length > 1 ? ' in each of ' + list.length + ' datasets' : '') + '.', 'info');
   }
 
-  // Independent group toggles used by Solve. Preserve all other fit flags.
+  // Independent group toggles used by Method. Preserve all other fit flags.
   function fitGroup(name) {
     var c = C.classify(name);
     if (c.kind === 'instrument') return 'resolution';
@@ -1407,6 +1392,22 @@ RV.cmd = (function () {
   // An enabled WPPF phase in the dataset: its reflection intensities are refined even with nothing ticked.
   function freeIntensities(ds) { return S.phases.some(function (p) { return p.method === 'wppf' && St.hasPhase(ds, p) && S.disabledPhases.indexOf(p.key) < 0; }); }
   function refinable(ds) { return St.fitNames(ds).length > 0 || freeIntensities(ds); }
+  // A dataset with a value linked to another one of the same fit is fitted after it, with the value found there. Datasets
+  // linked in a circle are fitted together, each from the values of now.
+  function fitWaves(jobs) {
+    var left=jobs,waves=[];
+    while(left.length){
+      var ids=new Set(left.map(function(j){return j.id;})),ready=left.filter(function(j){return !S.parameterLinks.some(function(l){return l.target.datasetId===j.id && l.source.datasetId!==j.id && ids.has(l.source.datasetId);});});
+      if(!ready.length)ready=left;
+      waves.push(ready);left=left.filter(function(j){return ready.indexOf(j)<0;});
+    }
+    return waves;
+  }
+  // after a fit: the datasets that follow a value it changed, named in the message
+  function followedText() {
+    var behind=St.followLinks();if(!behind.length)return '';
+    return ' '+(behind.length>3?behind.length+' datasets follow':behind.map(function(d){return d.name;}).join(', ')+(behind.length===1?' follows':' follow'))+' a linked value that changed: fit again.';
+  }
   async function fitSelected() {
     if (!idle() || !haveSel() || !havePhase()) return;
     if (St.calculationIssue()) { ui.toast(St.calculationIssue(), 'warn'); return; }
@@ -1418,39 +1419,43 @@ RV.cmd = (function () {
     ui.log('Starting from the current values for '+C.METHOD_LABELS[S.calculation]+'.');
     var historyTicket=RV.fitHistory?RV.fitHistory.begin(list,false):null;
     ui.log('Refinement algorithm: ' + (S.settings.algorithm === 'pt' ? 'parallel tempering + LM finish' : 'Levenberg–Marquardt') + '.');
-    var t0 = performance.now(), last = 0, nOk = 0, nWarn = 0, nBad = 0, run = null, results;
+    var t0 = performance.now(), last = 0, nOk = 0, nWarn = 0, nBad = 0, run = null, results = new Array(jobs.length), finished = 0, followed = '';
     St.setBusy(true,'Fitting '+jobs.length+' dataset(s) individually…');
     ui.progress(0, jobs.length);
     try {
       await new Promise(function(resolve){setTimeout(resolve,20);});
-      running = run = RV.pool.run(jobs.map(function (j) { return function(){j.job=St.jobFor(St.byId(j.id));return j.job;}; }), function (res, k) {
-        var ds = St.byId(jobs[k].id);
-        if (!ds) return;
-        if (res.ok) { (res.constraintWarnings || []).forEach(function(w){ui.log(w,'warn');}); St.applyResult([ds], res, jobs[k].job, false); if (St.fitStatus(res.msg) === 'ok') nOk++; else nWarn++; }
-        else { ds.stats = { ok: false, msg: res.msg }; nBad++; }
-        jobs[k].job=null;
-        var now = performance.now();
-        if (now - last > 250) { last = now; RV.bus.emit('stats'); }
-      }, function (done, total) { if (total > 1) ui.progress(done, total); }, function (k, it, maxIter) { if (jobs.length === 1) ui.progress(it, maxIter, 'iteration ' + it + ' / ' + maxIter); }, {compactResults:jobs.length>1});
-      syncButtons();
-      results = await run.promise;
+      for (var waves = fitWaves(jobs), w = 0; w < waves.length && !(run && run.stopped()); w++) { St.followLinks(); await fitWave(waves[w]); finished += waves[w].length; }
+      followed = followedText();
     } finally {
       running = null;
       St.setBusy(false);
       ui.progress(0, 0);
       RV.bus.emit('stats'); RV.bus.emit('params', {});
     }
+    async function fitWave(wave) {
+      running = run = RV.pool.run(wave.map(function (j) { return function(){j.job=St.jobFor(St.byId(j.id));return j.job;}; }), function (res, k) {
+        var ds = St.byId(wave[k].id);
+        if (!ds) return;
+        if (res.ok) { (res.constraintWarnings || []).forEach(function(w){ui.log(w,'warn');}); St.applyResult([ds], res, wave[k].job, false); if (St.fitStatus(res.msg) === 'ok') nOk++; else nWarn++; }
+        else { ds.stats = { ok: false, msg: res.msg }; nBad++; }
+        wave[k].job=null;
+        var now = performance.now();
+        if (now - last > 250) { last = now; RV.bus.emit('stats'); }
+      }, function (done) { if (jobs.length > 1) ui.progress(finished + done, jobs.length); }, function (k, it, maxIter) { if (jobs.length === 1) ui.progress(it, maxIter, 'iteration ' + it + ' / ' + maxIter); }, {compactResults:jobs.length>1});
+      syncButtons();
+      (await run.promise).forEach(function (r, k) { results[jobs.indexOf(wave[k])] = r; });
+    }
     if(S.calculation==='wppf' && RV.solve && RV.solve.autoExtract && !run.stopped()) await RV.solve.autoExtract(jobs.map(function(j){return St.byId(j.id);}).filter(function(d){return d && d.stats && d.stats.ok;}));
     if(RV.fitHistory)RV.fitHistory.complete(historyTicket,jobs.filter(function(j,k){return results[k] && results[k].ok;}).map(function(j){return St.byId(j.id);}),run.stopped());
     var n = results.filter(Boolean).length, dt = ((performance.now() - t0) / 1000).toFixed(2), stopped = run.stopped();
     if (jobs.length === 1 && results[0]) {
       var r = results[0], ds = St.byId(jobs[0].id);
-      if (r.ok && ds && ds.stats) ui.toast('Refined (' + C.METHOD_LABELS[S.calculation] + ') ' + ds.name + ': ' + summary(ds.stats) + ', ' + r.iter + ' iterations, ' + r.msg + ', ' + dt + ' s.', St.fitStatus(r.msg));
+      if (r.ok && ds && ds.stats) ui.toast('Refined (' + C.METHOD_LABELS[S.calculation] + ') ' + ds.name + ': ' + summary(ds.stats) + ', ' + r.iter + ' iterations, ' + r.msg + ', ' + dt + ' s.' + followed, followed ? 'warn' : St.fitStatus(r.msg));
       else ui.toast('Refinement of ' + (ds ? ds.name : 'the dataset') + ' failed: ' + r.msg, 'err');
     } else {
       ui.toast((stopped ? 'Stopped. ' : '') + 'Refined (' + C.METHOD_LABELS[S.calculation] + ') ' + n + ' of ' + plural(jobs.length, 'dataset') + ' in ' + dt + ' s: ' + nOk + ' converged' +
         (nWarn ? ', ' + nWarn + ' at the iteration limit or stalled' : '') + (nBad ? ', ' + nBad + ' failed' : '') + '.' +
-        (stopped && n < jobs.length ? ' The ' + (jobs.length - n) + ' not refined keep their values.' : ''), stopped || nBad || nWarn ? 'warn' : 'ok');
+        (stopped && n < jobs.length ? ' The ' + (jobs.length - n) + ' not refined keep their values.' : '') + followed, stopped || nBad || nWarn || followed ? 'warn' : 'ok');
     }
   }
   async function chooseSharedStarts(job) {
@@ -1512,6 +1517,7 @@ RV.cmd = (function () {
     list.forEach(function (ds) { Object.keys(job.ticks).forEach(function (n) { if (n in ds.fit) ds.fit[n] = job.ticks[n]; }); });
     (res.constraintWarnings || []).forEach(function(w){ui.log(w,'warn');});
     St.applyResult(list, res, job, true);
+    var followed = followedText();
     var overall = list[0].stats.globalSummary;
     if (overall) ui.log('Overall global fit: Rwp ' + (Number.isFinite(overall.Rwp) ? (100*overall.Rwp).toFixed(2) : '—') + '%, Rp ' + (Number.isFinite(overall.Rp) ? (100*overall.Rp).toFixed(2) : '—') + '%, reduced chi2 ' + fmt(overall.chi2red) + ', GOF ' + fmt(overall.GOF) + '.');
     RV.bus.emit('stats'); RV.bus.emit('params', {});
@@ -1519,7 +1525,7 @@ RV.cmd = (function () {
     if(RV.fitHistory)RV.fitHistory.complete(historyTicket,list,false);
     ui.log('Refinement algorithm: ' + (S.settings.algorithm === 'pt' ? 'parallel tempering + LM finish' : 'Levenberg–Marquardt') + '.');
     ui.toast('Global fit (' + C.METHOD_LABELS[S.calculation] + ') of ' + plural(list.length, 'dataset') + ': ' + job.nShared + ' shared and ' + job.nLocal + ' local parameters, χ² ' + fmt(res.chi2red) + ', ' +
-      res.iter + ' iterations, ' + res.msg + ', ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s.' + (job.mixed.length ? ' Ticks from the first selected holder of each parameter were used.' : ''), St.fitStatus(res.msg));
+      res.iter + ' iterations, ' + res.msg + ', ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s.' + (job.mixed.length ? ' Ticks from the first selected holder of each parameter were used.' : '') + followed, followed ? 'warn' : St.fitStatus(res.msg));
   }
   function fit() { var el=document.activeElement;if(el && el.matches && el.matches('input,select,textarea'))el.blur(); if (RV.app.fitMode() === 'global') return globalFit(); else return fitSelected(); }
   function stop() { if (running) running.cancel(); if (RV.solve) RV.solve.stop(); }
@@ -1553,7 +1559,7 @@ RV.cmd = (function () {
     ui.toast('Opened a project with ' + plural(S.phases.length, 'phase') + ' and ' + plural(S.datasets.length, 'dataset') + (notes.length ? '; ' + plural(notes.length, 'saved setting') + ' could not be used and ' + (notes.length === 1 ? 'was' : 'were') + ' left out (see the Log).' : '.'), notes.length ? 'warn' : 'ok');
   }
   async function openProjectFile() {
-    var fs = await ui.pickFiles({ accept: RV.project.EXTENSIONS.join(',') + ',application/zip' });
+    var fs = await ui.pickFiles({ accept: RV.project.EXTENSION + ',application/zip' });
     if (!fs.length) return;
     await readFiles(fs);
   }
@@ -1567,7 +1573,7 @@ RV.cmd = (function () {
     if (!need(sgN && sgS, 'Fm-3m or Fd-3m is missing from the space-group database.')) return;
     if ((S.datasets.length || S.phases.length) && !(await ui.confirm('The demo replaces the phases and datasets in memory. Undo brings them back.', 'Load the demo', false, 'Demo'))) return;
     snapshot('demo');
-    S.datasets = []; S.sel.clear(); S.focus = null; S.phases = []; S.phaseSel = null; S.calculation = 'rietveld'; S.calculationOptions = {};
+    S.datasets = []; S.sel.clear(); S.focus = null; S.phases = []; S.phaseSel = null; S.calculation = 'rietveld'; S.calculationOptions = {}; S.parameterLinks = []; S.limits = {}; S.shared = {}; S.disabledPhases = [];
     var siCell = { a: 5.4309 }, si8 = St.siteOf({ ops: sgS.ops, wyckoff: sgS.wyckoff }, [0.125, 0.125, 0.125], normaliseCell(siCell, 'cubic')).mult === 8 ? 0.125 : 0;
     var nacl = St.makePhase({ name: 'NaCl', sg: sgN, cell: { a: 5.6402 }, atoms: [{ label: 'Na1', type: 'Na', x: 0, y: 0, z: 0, B: 1.2 }, { label: 'Cl1', type: 'Cl', x: 0.5, y: 0.5, z: 0.5, B: 1.1 }] });
     var si = St.makePhase({ name: 'Si', sg: sgS, cell: siCell, atoms: [{ label: 'Si1', type: 'Si', x: si8, y: si8, z: si8, B: 0.5 }] });
@@ -1598,7 +1604,7 @@ RV.cmd = (function () {
     RV.bus.emit('phases'); RV.bus.emit('phaseSel'); RV.bus.emit('datasets');
     St.selectIds([made[0].id]);
     ui.toast('Demo: NaCl and Si, two patterns simulated with counting noise (Cu Kα1 + Kα2, Co Kα1), true a = 5.6402 and 5.4309 Å. ' +
-      'Press Fit (scales and background are ticked), then tick more with the steps of the Solve. Ctrl+A in Datasets selects both: Fit refines each, Global mode both together.', 'ok');
+      'Press Fit (scales and background are ticked), then tick more in Method or Datasets. Ctrl+A in Datasets selects both: Fit refines each, Global mode both together.', 'ok');
   }
 
   // ---------------------------------------------------------------- availability: why a command cannot run now ('' when it can)
@@ -1619,9 +1625,7 @@ RV.cmd = (function () {
     read: function () { return S.busy ? BUSY : ''; },
     phase: function () { return S.busy ? BUSY : S.sgReady ? '' : NO_SG; },
     havePhase: function () { return S.busy ? BUSY : S.phases.length ? '' : NO_PHASE; },
-    havePhaseAny: function () { return S.phases.length ? '' : NO_PHASE; },
     phaseMap: function () { return S.busy ? BUSY : !S.phases.length ? NO_PHASE : S.datasets.length ? '' : NO_DATA; },
-    rietveldOk: function () { var ph = St.currentPhase(); return S.busy ? BUSY : !ph ? NO_PHASE : St.canRietveld(ph) ? '' : 'The current phase has no atoms: Rietveld needs a structure.'; },
     saveProject: function () { return S.datasets.length || S.phases.length ? '' : 'Nothing to save yet.'; },
     selection: noSel, edit: idleSel,
     report: function () { if(RV.layout && RV.layout.resultTab()==='solve')return RV.layout.record()?'':'No completed run selected.';return RV.layout && RV.layout.resultTab()==='structure-results' && (RV.layout.structureRecord() || RV.solve.sourceDataset(RV.layout.structureKind()))?'':noSel(); },
@@ -1634,7 +1638,7 @@ RV.cmd = (function () {
     stop: function () { return running || (RV.solve && RV.solve.running()) ? '' : 'Only fits and structure solutions can be stopped.'; }
   };
   function why(id) { var f = WHY[id]; return f ? f() || '' : ''; }
-  var BUTTONS = [['#busy-cancel', 'stop'], ['#btn-fit', 'fit'], ['[data-workflow="fit"]', 'fit'], ['#clone-all', 'cloneAll'], ['#clone-sel', 'cloneSel'], ['[data-plot-action="png"]', 'selection'],
+  var BUTTONS = [['#busy-cancel', 'stop'], ['#btn-fit', 'fit'], ['[data-workflow="fit"]', 'fit'], ['#clone-all', 'cloneAll'], ['[data-plot-action="png"]', 'selection'],
                   ['#btn-report', 'report'], ['#fit-sharing', 'global'], ['#ds-phases', 'phaseMap'],
                   ['[data-dataset-action="delete"]', 'edit']];
   var syncRaf = 0;
@@ -1655,7 +1659,7 @@ RV.cmd = (function () {
     ['bkg>>n', 'n Chebyshev background terms in the selected datasets'],
     ['anchors>>n', 'a spline background through n anchors placed automatically in the selected datasets'],
     ['exclude>>a&b, include>>a&b', 'leave the region a to b out of the fit, or take it back'],
-    ['method>>rietveld, lebail, wppf', 'choose the active Solve calculation; applies to all participating phases'],
+    ['method>>rietveld, lebail, wppf', 'choose the method (Method); it applies to all phases'],
     ['phases', 'the table of the phases each dataset holds'],
     ['phases>>p1&p2, phases>>all, phases>>none', 'the phases the selected datasets hold (keys or names); a phase taken out keeps its values for when it comes back'],
     ['sharing', 'which selected datasets share each group of parameters in the global fit; the others keep their own values'],
@@ -1750,11 +1754,10 @@ RV.cmd = (function () {
         ui.toast((cmd === 'exclude' ? 'Excluded ' : 'Taken back into the fit: ') + a[0] + '–' + a[1] + '° in ' + plural(S.sel.size, 'dataset') + '.', 'ok');
         break;
       case 'method': {
-        var parts = raw.split('&'), mth = (parts[0] || '').toLowerCase().replace(/[^a-z]/g, ''), ph = parts[1] ? St.phaseByKey(parts[1].trim()) : St.currentPhase();
+        var mth = raw.toLowerCase().replace(/[^a-z]/g, '');
         if (mth === 'lb') mth = 'lebail';
         if (C.METHODS.indexOf(mth) < 0) { ui.toast('method>>rietveld, lebail or wppf.', 'err'); break; }
-        if (!ph) { ui.toast('No such phase.', 'err'); break; }
-        setMethod(ph, mth);
+        if (!S.busy) RV.app.calculation(mth);
         break;
       }
       case 'phases': if (raw) setPhasesOfSelection(raw); else phaseMap(); break;
@@ -1782,7 +1785,7 @@ RV.cmd = (function () {
              ['Save patterns of selected…', function () { RV.results.save('calc'); }, 'selection'], null,
              ['Export to GSAS-II…', function () { RV.gsas2.exportSelected(); }, 'selection']],
       data: [['Undo the last command', undo, 'undo'], null,
-             ['Instrument of selected…', instrument, 'edit'], ['Background of selected…', background, 'edit'], ['Excluded regions of selected…', excludeRegions, 'edit'], null,
+             ['Instrument of selected…', function () { instrument(sel()); }, 'edit'], ['Background of selected…', function () { background(sel()); }, 'edit'], ['Excluded regions of selected…', function () { excludeRegions(sel()); }, 'edit'], null,
              ['Simulate a pattern from the phases…', simulate, 'havePhase'], ['Delete selected datasets…', deleteDatasets, 'edit'], null,
              ['Copy active dataset parameters to all others', function () { cloneTo(true); }, 'cloneAll'],
              ['Copy active dataset parameters to selected others', function () { cloneTo(false); }, 'cloneSel']],
@@ -1803,9 +1806,9 @@ RV.cmd = (function () {
     syncButtons();
   }
 
-  return { init: init, readFiles: readFiles, readStructure: readStructure, newPhase: newPhase, addAtom: addAtom, atomsFromCif: atomsFromCif, atomsFromCifText: atomsFromCifText, fragment: fragment, fragmentInto: fragmentInto, deletePhase: deletePhase, setMethod: setMethod,
+  return { init: init, readFiles: readFiles, readStructure: readStructure, newPhase: newPhase, addAtom: addAtom, atomsFromCif: atomsFromCif, atomsFromCifText: atomsFromCifText, fragment: fragment, fragmentInto: fragmentInto, deletePhase: deletePhase,
            readData: readData0, scalesOnly: scalesOnly, resolution: resolution, setInstrumentProfile:setInstrumentProfile, instrument: instrument, background: background, fitChebPoints:fitChebPoints, placeChebPoints:placeChebPoints, editChebPoint:editChebPoint, moveChebPoint:moveChebPoint, excludeRegions: excludeRegions, markAt: markAt, removeAnchor: removeAnchor, addZone: addZone, editZone: editZone, applyZone: applyZone, removeZone: removeZone, regionAt: regionAt, simulate: simulate,
-           loadPreset: loadPreset, savePreset: savePreset, loadDefaultPresets: loadDefaultPresets, defaultPresetsReady: defaultPresetsReady, extract: extract,
+           loadDefaultPresets: loadDefaultPresets, defaultPresetsReady: defaultPresetsReady, extract: extract,
            deleteDatasets: deleteDatasets, estimate: estimate, cloneTo: cloneTo, tickSteps: tickSteps, fitGroupState: fitGroupState, setFitGroup: setFitGroup,
            fit: fit, fitSelected: fitSelected, globalFit: globalFit, stop: stop, undo: undo, saveProject: saveProject, openProject: openProject,
            demo: demo, runCommand: runCommand, showHelp: showHelp, openDocumentation: openDocumentation, why: why, syncButtons: syncButtons, phaseFromCif: phaseFromCif,

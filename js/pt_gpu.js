@@ -56,7 +56,7 @@
             return 'metric(' + [a,b,c,al,be,ga].join(',') + ')';
         }
         function widths(P, D, d, name, side) {
-            const sep = C.usesSeparatedProfile(P.def), type = sep ? D.def.resolutionType || P.def.profileType : P.def.profileType;
+            const sep = C.usesSeparatedProfile(P.def), type = sep ? D.def.resolutionType : P.def.profileType;
             const instrument = new Map(C.instrumentProfileParams(type));
             const get = (n, def = 0) => sep && instrument.has(n) ? param(d,'inst.'+n,instrument.get(n)) : P.profNames.includes(n) ? param(d,P.prefix+n,def) : f(def);
             const suffix = side || '', split = type === 'split_pvoigt';
@@ -139,7 +139,7 @@
                 const op=put(P.reps.flatMap(o=>o.r.concat(o.t)));
                 const g=metricCode(P,d); validCells.push(g+'.valid>0.5');
                 const get=widths(P,D,d,'width_'+pair.index,'');
-                const profileType=C.usesSeparatedProfile(P.def) ? D.def.resolutionType || P.def.profileType : P.def.profileType;
+                const profileType=C.usesSeparatedProfile(P.def) ? D.def.resolutionType : P.def.profileType;
                 if(profileType==='split_pvoigt') {
                     widths(P,D,d,'left_'+pair.index,'_L'); widths(P,D,d,'right_'+pair.index,'_R');
                 }

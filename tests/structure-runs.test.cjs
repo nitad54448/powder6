@@ -30,7 +30,7 @@ function app() {
   for (const name of ['constants', 'crystal', 'profile', 'wppf_linear', 'polarization', 'scatterers', 'cif_reader', 'data_io', 'parsers', 'cif_structure', 'atomic_constraints', 'wyckoff_limits', 'distance_rules',
     'atom_restraints', 'molecule_rules', 'rietveld_core', 'cf_adaptive']) load('js/' + name + '.js');
   c.SG_DATABASE = database;
-  load('js/sg_engine.js');
+  load('js/sg_engine.js'); load('js/sg_convert.js');
   for (const name of ['state', 'commands', 'sgtest', 'solve', 'fit_history', 'project', 'layout']) load('js/rietveld/rv_' + name + '.js');
   load('lib/jszip.min.js');
   const RV = c.RV, St = RV.state;
@@ -301,6 +301,50 @@ test('a WPPF fit made after a Rietveld fit that moved the atoms is not said to d
   St.setCalculation('wppf'); assert.notEqual(ds.p[B], refined); only('bkg0'); await RV.cmd.fit();
   const r = last(history.list('wppf', 'fit')); assert.equal(r.datasets[0].p[B], refined); assert.equal(history.changed(r), false);
   St.setParam('bkg0', 40, [ds]); assert.equal(history.changed(r), true);
+});
+test('Set of a run made in other axes gives them to the datasets and methods it does not hold', async () => {
+  const a = app(), { c, RV, St, S } = a, K = c.SGConvert, cell = { a: 5.44, b: 7.65, c: 5.36 };
+  St.setCalculation('rietveld'); St.setSetting('maxIter', 2);
+  St.addPhase(St.makePhase({ name: 'X', sg: St.resolveSG('P n m a'), cell, atoms: [{ label: 'La1', type: 'La', x: .03, y: .25, z: .99 }, { label: 'O1', type: 'O', x: .28, y: .03, z: .72 }] }));
+  St.insertDatasets(['one', 'two'].map(name => St.makeDataset({ name, tth: Array.from({ length: 201 }, (_, i) => 15 + i * .4), y: Array(201).fill(100), inst: { bkgN: 1, lambda2: 0, ratio: 0 } })), { estimate: false, selectAll: true });
+  const key = S.phases[0].key + '.', ids = S.datasets.map(d => d.id), edges = p => ['a', 'b', 'c'].map(n => +p[key + n].toFixed(3)), at = p => ['x', 'y', 'z'].map(n => +p[key + 'La1.' + n].toFixed(3));
+  const fit = async list => { St.selectIds(list); for (const d of S.datasets) for (const n of Object.keys(d.fit)) d.fit[n] = n === 'bkg0'; await RV.cmd.fit(); };
+  await fit(ids); S.datasets[1].fit[key + 'c'] = true; St.setCalculation('wppf'); await fit([ids[0]]);
+  const run = last(a.history.list('wppf', 'fit'));
+  function convert(hall) {
+    const live = S.phases[0], sg = St.resolveSG(hall), was = St.cellOf(live, live.v), norm = x => c.normaliseCell(x, sg.system, sg.uniqueAxis), t = K.findTransforms(live.ops, sg.ops, was, { normalise: norm })[0];
+    const atoms = live.atoms.map(q => ({ label: q.label, type: q.type, occ: 1, B: .5, x: live.v[key + q.label + '.x'], y: live.v[key + q.label + '.y'], z: live.v[key + q.label + '.z'] }));
+    St.convertPhase(live, sg, K.convertStructure(atoms, live.ops, sg.ops, was, t.P, t.p, { tol: .1, cell: norm(t.cell) }), t.P, t.p);
+  }
+  convert('P b n m'); assert.deepEqual(edges(S.datasets[1].p), [5.36, 5.44, 7.65]); St.setLimit(key + 'c', 7.6, 7.7); S.calculationOptions.rietveld.limits = { [key + 'c']: [7.6, 7.7], bkg0: [0, 500] };
+  a.history.restore(run.id); assert.match(a.toasts.map(t => t.message).join('\n'), /X has other axes or another origin in this run than before/);
+  for (const method of ['wppf', 'rietveld']) {
+    St.setCalculation(method); assert.equal(S.phases[0].sg.symbol.replace(/\s/g, ''), 'Pnma');
+    for (const d of S.datasets) { assert.deepEqual(edges(d.p), [5.44, 7.65, 5.36], method + ' of ' + d.name); assert.deepEqual(at(d.p), [.03, .25, .99], method + ' of ' + d.name); }
+    assert.equal(S.limits[key + 'c'], undefined);
+  }
+  assert.deepEqual(plain(S.limits), { bkg0: [0, 500] });
+  // without a conversion in between nothing is said, and the other datasets keep their own values
+  St.setCalculation('wppf'); S.datasets[1].p[key + 'a'] = 5.5; const said = a.toasts.length; a.history.restore(run.id);
+  assert.equal(S.datasets[1].p[key + 'a'], 5.5); assert.doesNotMatch(a.toasts.slice(said).map(t => t.message).join('\n'), /other axes/);
+});
+test('datasets with linked values are fitted in the order of the links, and one that follows a fitted value loses its results', async () => {
+  const a = await fitted('first', 'second', 'third'), { RV, S, St } = a, [one, two, three] = S.datasets, name = a.ph.key + '.a', only = (d, n) => { for (const k of Object.keys(d.fit)) d.fit[k] = k === n; };
+  const link = (from, to) => ({ source: { datasetId: from.id, name }, target: { datasetId: to.id, name }, factor: 1, offset: 0 }), run = RV.pool.run, waves = [];
+  RV.pool.run = function (jobs) { waves.push(jobs.length); return run.apply(this, arguments); };
+  S.parameterLinks = [link(three, two), link(three, one)]; only(one, 'bkg0'); only(two, 'bkg0'); only(three, name); three.p[name] = 4.203; St.selectIds([one.id, two.id, three.id]); await RV.cmd.fit();
+  assert.deepEqual(waves.slice(0, 2), [1, 2], 'the source first, then the two that follow it; then the intensities of each'); assert.notEqual(three.p[name], 4.203); assert.equal(two.p[name], three.p[name]); assert.equal(one.p[name], three.p[name]);
+  for (const d of [one, two, three]) assert.ok(d.stats && d.stats.ok, d.name); assert.match(last(a.toasts).message, /3 of 3 datasets/); assert.doesNotMatch(last(a.toasts).message, /follow/);
+  assert.deepEqual(Array.from(last(a.history.list('wppf', 'fit')).datasets, d => d.name).sort(), ['first', 'second', 'third']);
+  three.p[name] = 4.196; St.selectIds([three.id]); await RV.cmd.fit();
+  assert.equal(one.p[name], three.p[name]); assert.equal(one.stats, null); assert.equal(two.stats, null); assert.ok(three.stats.ok); assert.match(last(a.toasts).message, /first, second follow a linked value that changed: fit again\.$/);
+  // linked in a circle: together, as before
+  waves.length = 0; S.parameterLinks = [link(one, two), { source: { datasetId: two.id, name: 'bkg0' }, target: { datasetId: one.id, name: 'bkg0' }, factor: 1, offset: 0 }]; only(one, name); only(two, 'bkg0'); St.selectIds([one.id, two.id]); await RV.cmd.fit(); assert.equal(waves[0], 2);
+});
+test('History shows sizes in nm, as the panels do', async () => {
+  const a = await fitted(), { S, St, RV } = a, name = Object.keys(S.datasets[0].p).find(n => St.isSizeParam(n)); assert.ok(name);
+  S.datasets[0].p[name] = .25; St.setLimit(name, .1, .5); await RV.cmd.fit(); const text = a.history.runReport(last(a.history.list('wppf', 'fit')));
+  assert.match(text, /size[^\t\n]* \(nm\)\t100\t500/i); assert.match(text, /size[^\t\n]* \(nm\)\t250\t/i); assert.doesNotMatch(text, /Extracted intensities/);
 });
 test('a Set that is refused changes nothing', async () => {
   const a = await fitted(), { RV, S, St, history } = a, r = last(history.list('wppf', 'fit')), cf = flip(a, .1), live = a.sv.cf;

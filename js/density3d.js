@@ -350,7 +350,6 @@ function buildSiteGroup(t, basis, sites) {
 
 const Density3D = {
     _three: null,
-    _state: null,
 
     isAvailable() {
         return typeof global.document !== 'undefined';
@@ -865,8 +864,6 @@ const Density3D = {
         return {
             level,
             sigma: stats.sigma,
-            maxRho: stats.hi,
-            surfaceDrawn: !!iso,
             triangles: iso ? iso.mesh.triangleCount : 0,
             vertices: iso ? iso.mesh.vertexCount : 0,
             cells: iso ? (iso.samplesPerAxis - 1) ** 3 : 0,

@@ -1,4 +1,4 @@
-/* Independent command and result panels, inspired by Powder5's UI structure. */
+/* Independent command and result panels. */
 RV.layout=(function(){
   'use strict';
   var St=RV.state,S=St.S,esc=RV.ui.esc,command='datasets',result='pattern',method='lebail',selected={},structure='sgt';
@@ -17,7 +17,6 @@ RV.layout=(function(){
   }
   function syncResultLayouts(){document.querySelectorAll('.calc-layout').forEach(function(el){el.hidden=el.dataset.layout!==method;});}
   function showTab(name){
-    if(name==='results')name='solve';
     if(commands.includes(name)){command=name;St.store('commandTab',name);}
     else if(['pattern','solve','structure-results','log','history','about'].includes(name)){result=name;St.store('resultTab',name);}
     else {command='datasets';name=command;}
@@ -46,7 +45,6 @@ RV.layout=(function(){
     ['cf-density','cf-sites','cf-struct'].forEach(function(k){move(host.querySelector('[data-acc="'+k+'"]'),$('#structure-result-cf'));});
     ['wy-solution','wy-sites','wy-struct'].forEach(function(k){move(host.querySelector('[data-acc="'+k+'"]'),$('#structure-result-wy'));});
     ['fo-map','fo-peaks'].forEach(function(k){move(host.querySelector('[data-acc="'+k+'"]'),$('#structure-result-fo'));});
-    host.querySelectorAll('[data-res-part]').forEach(function(p){var d=p.closest('details');if(d)d.remove();});
     syncStructure();
   }
   // The tabs of the structure results and the list of their runs. RV.solve decides which run is shown.

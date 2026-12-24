@@ -1,6 +1,6 @@
 /*  Powder 6: start-up and the frame of the page: the tabs, the side panel and its grip, the theme, the command line,
  *  keys, drag and drop; the space groups (sg/all.json, js/sg_engine.js), the scattering factors (scatters/) and the
- *  default peak shapes (Voigt_default.json, TCH_default.json, Split_default.json next to the page, as in powder5).
+ *  default peak shapes (Voigt_default.json, TCH_default.json, Split_default.json next to the page).
  */
 (function () {
   'use strict';
@@ -22,16 +22,11 @@
 
   function showTab(tab) {
     curTab = RV.layout.showTab(tab);
-    St.store('tab',curTab);
     if(curTab==='method')syncCalculation();
     RV.bus.emit('tab',curTab);
   }
   function fitMode() { return S.sel.size >= 2 && St.load('fitmode') === 'global' ? 'global' : 'single'; }
-  function showSide(name) {
-    showTab(name==='info'?'method':name==='params'?'datasets':name);
-    St.store('side', name);
-  }
-  RV.app = { showTab: showTab, tab: function () { return curTab; }, commandTab:function(){return RV.layout.commandTab();},resultTab:function(){return RV.layout.resultTab();},fitMode: fitMode, showSide: showSide, calculation: calculation };
+  RV.app = { showTab: showTab, tab: function () { return curTab; }, commandTab:function(){return RV.layout.commandTab();},resultTab:function(){return RV.layout.resultTab();},fitMode: fitMode, calculation: calculation };
 
   /* Accordion blocks (<details class="acc" data-acc="key">): their open state is remembered per key.
      RV.acc.attr(key, openByDefault) -> ' open' or '' for blocks built in script; RV.acc.restore(root) for the page's own;
@@ -107,11 +102,8 @@
     });
     document.querySelectorAll('[data-workflow]').forEach(function (b) { b.addEventListener('click', function () {
       switch (b.dataset.workflow) {
-        case 'assign': showTab('datasets'); break;
-        case 'parameters': showSide('params'); break;
         case 'refinement-settings': showTab('settings'); $('#set_algorithm').focus(); break;
         case 'fit': RV.cmd.fit(); break;
-        case 'patterns': showTab('pattern'); break;
       }
     }); });
     $('#ds-resolution').addEventListener('click',function(){RV.cmd.resolution();});
@@ -150,7 +142,7 @@
     RV.bus.on('busy',update);update(S.busy);
   }
 
-  // ---------------------------------------------------------------- side panel width (drag its left edge, as in Yappari)
+  // ---------------------------------------------------------------- side panel width (drag its left edge)
   function initGrip() {
     var grip = $('#side-grip'), work = $('#work'), side=$('.command-panel');
     var DEF=Math.min(620,Math.round(work.clientWidth*.46));
@@ -211,9 +203,8 @@
       var resp = await fetch('sg/all.json');
       if (!resp.ok) throw new Error('sg/all.json: HTTP ' + resp.status);
       var all = await resp.json();
-      if (all.space_groups) globalThis.SG_DATABASE = all;
-      else if (Array.isArray(all)) { var sgs = {}; all.forEach(function (g) { sgs[g.number] = g; }); globalThis.SG_DATABASE = { space_groups: sgs }; }
-      else globalThis.SG_DATABASE = { space_groups: all };
+      if (!all.space_groups) throw new Error('sg/all.json holds no space groups');
+      globalThis.SG_DATABASE = all;
       await new Promise(function (res, rej) {
         var s = document.createElement('script');
         s.src = 'js/sg_engine.js'; s.onload = res; s.onerror = function () { rej(new Error('js/sg_engine.js could not be loaded')); };

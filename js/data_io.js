@@ -207,7 +207,7 @@ function parsePdCifFiles(content) {
         if (refl) {
             const index = t => refl.tags.indexOf(t), value = (r, t) => num(r[index(t)]);
             hklList = refl.rows.map(r => ({ h: value(r, '_refln.index_h'), k: value(r, '_refln.index_k'), l: value(r, '_refln.index_l'),
-                d: value(r, '_refln.d_spacing'), wavelengthId: r[index('_refln.wavelength_id')] || '1', Fsq: value(r, '_refln.f_squared_meas'), Fsq_sigma: value(r, '_refln.f_squared_su')
+                d: value(r, '_refln.d_spacing'), Fsq: value(r, '_refln.f_squared_meas'), Fsq_sigma: value(r, '_refln.f_squared_su')
             })).filter(r => [r.h, r.k, r.l].every(Number.isFinite));
         }
         const phases = loops.find(loop => loop.tags.includes('_pd_phase.block_id'));

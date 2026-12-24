@@ -385,12 +385,9 @@ const LEBAIL_FLAT_SEED = 100.0;
 //  7. Levenberg-Marquardt tuning
 // ===========================================================================
 //  Finite differences, one probe per parameter kind (fdStep in
-//  rietveld_core.js). There is no escalation ladder any more: an older version
-//  multiplied the probe by 100 up to five times (1e8 x the base step), and a
-//  width parameter sitting in a numerical dead zone could be driven to a
-//  nonsensical value, the pattern then changed wildly, `responded` flipped
-//  true, and the resulting secant -- across eight orders of magnitude -- was
-//  accepted as a derivative.
+//  rietveld_core.js). A probe without a response is not made larger: a width
+//  parameter in a numerical dead zone would be driven to a nonsensical value,
+//  and the secant across many orders of magnitude taken for a derivative.
 // ---------------------------------------------------------------------------
 
 /**

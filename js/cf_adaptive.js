@@ -29,8 +29,8 @@
     var ds=rows.map(function(r){return r.d;}).filter(function(d){return d>0 && Number.isFinite(d);}),strong=withSigma.filter(function(r){return r.area>=3*r.sigma;}),qValues=ds.map(function(d){return 1/(d*d);}),qMin=minOf(qValues),qMax=maxOf(qValues);
     var shells=[0,1,2].map(function(k){var list=rows.filter(function(r){if(!(r.d>0))return false;var q=1/(r.d*r.d),bin=qMax>qMin?Math.min(2,Math.floor(3*(q-qMin)/(qMax-qMin))):0;return bin===k;}),usable=list.filter(function(r){return !(r.group>=0) && r.sigma>0 && Number.isFinite(r.sigma);});return {name:['Low angle','Middle','High angle'][k],count:list.length,sigmaCount:usable.length,medianISigma:median(usable.map(function(r){return r.area/r.sigma;}))};});
     var coverage=resolved.length?withSigma.length/resolved.length:0,reliable=!!I && I.covarianceOK===true && withSigma.length>=4 && coverage>=.8;
-    var result={count:n,resolvedCount:resolved.length,clusters:groups,overlapFraction:n?1-groups/n:0,sigmaCoverage:coverage,uncertaintiesReliable:reliable,medianISigma:median(snr),strongCount:strong.length,
-      dMin:ds.length?minOf(ds):null,strongDMin:null,widthCoverage:n?rows.filter(function(r){return r.fwhm>0;}).length/n:0,medianFwhm:median(rows.map(function(r){return r.fwhm;})),
+    var result={count:n,resolvedCount:resolved.length,clusters:groups,overlapFraction:n?1-groups/n:0,uncertaintiesReliable:reliable,medianISigma:median(snr),strongCount:strong.length,
+      dMin:ds.length?minOf(ds):null,strongDMin:null,widthCoverage:n?rows.filter(function(r){return r.fwhm>0;}).length/n:0,
       nonpositive:rows.filter(function(r){return r.area<=0 || r.bound;}).length,shells:shells,grouping:grouping};
     var strongDs=strong.map(function(r){return r.d;}).filter(function(d){return d>0 && Number.isFinite(d);});result.strongDMin=strongDs.length?minOf(strongDs):null;
     result.lowSignal=reliable && result.medianISigma<3;

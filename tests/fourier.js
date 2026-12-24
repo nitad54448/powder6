@@ -18,7 +18,6 @@
     St.removeAtom(ph,'Cl1');
     St.setCalculation('wppf');Object.keys(ds.fit).forEach(n=>ds.fit[n]=false);St.setSetting('maxIter',10);
     ds.fit[ph.key+'.a']=false;
-    check(ph.method==='wppf' || (RV.cmd.setMethod(ph,'wppf'),true),'x');
     await RV.cmd.fit();await frame();
     q('#tab-structure').click();await frame();
     const sv=RV.solve.state;
@@ -135,7 +134,13 @@
     convert(St.resolveSG('P b n m'),[1,0,0,0,1,0,0,0,1],[.5,0,0]);await idle();check(now().sg.symbol.replace(/ /g,'')==='Pbnm' && cannot(/atoms of PbS are no longer where they were/),'The origin was moved in the same group, and the peaks can be added: '+why().textContent);
     RV.cmd.undo();await idle();check(can(),'The peaks cannot be added after the origin is back: '+why().textContent);
     ['a','b','c'].forEach(c=>{vals()[key+'.'+c]*=1.05;});RV.bus.emit('params',{});await idle();check(cannot(/This map is in other axes than PbS has now/),'The cell is another, and the peaks can be added');['a','b','c'].forEach(c=>{vals()[key+'.'+c]/=1.05;});
-    vals()[key+'.Pb1.x']+=.01;RV.bus.emit('params',{});await idle();check(can(),'A small shift, as in a refinement, disables the peaks');
+    // the atoms of the dataset are its Rietveld ones: WPPF has a copy from the time it was used first
+    const at=()=>St.byId(dx.id).calculations.rietveld.p,px0=at()[key+'.Pb1.x'];check(at()!==vals(),'The page needs a WPPF copy of the atoms');at()[key+'.Pb1.x']+=.01;RV.bus.emit('params',{});await idle();check(can(),'A small shift, as in a refinement, disables the peaks');
+    at()[key+'.Pb1.x']=px0+.1;RV.bus.emit('params',{});await idle();check(cannot(/atoms of PbS are no longer where they were/),'The atom of the Rietveld fit is elsewhere, and the peaks can be added');
+    RV.fourier.run();await idle();check(Math.abs(RV.fourier.state.result.atoms[0].pos[0]-px0-.1)<1e-9 && can(),'The map does not take the atoms of the Rietveld fit: '+RV.fourier.state.result.atoms[0].pos);
+    at()[key+'.Pb1.x']=px0;RV.bus.emit('params',{});RV.fourier.run();await idle();check(can(),'No map of the atoms as before: '+why().textContent);
+    // another label is no other place
+    RV.history.take('rename');St.renameAtom(now(),'Pb1','Pb');await idle();check(can(),'Renaming the only atom disables the peaks: '+why().textContent);RV.cmd.undo();await idle();check(can(),'The peaks cannot be added after the rename is undone');
     const prompt=RV.ui.prompt;RV.ui.prompt=async(t,f)=>Object.assign(Object.fromEntries(f.map(x=>[x.key,x.value])),{type:'S'});add()[0].click();{const end=Date.now()+5000;while(now().atoms.length===count && Date.now()<end)await wait(20);}await frame();RV.ui.prompt=prompt;check(now().atoms.length===count+1,'The peak was not added: '+q('#status-msg').textContent);check(can(),'After one peak the others cannot be added: '+why().textContent);
     record('the peaks of a map in other axes or with another origin cannot be added, with the reason; the Holes box stays in step with the map');
 

@@ -680,9 +680,9 @@ Model.prototype.profileParams = function (P, D, v) {
               minFwhm: D.def.minFwhm > 0 ? D.def.minFwhm : (typeof getMinProfileFwhmDeg === 'function' ? getMinProfileFwhmDeg() : MIN_PROFILE_FWHM_DEG) };
     P.profNames.forEach(function (n) { o[n] = v[P.prefix + n]; });
     if (usesSeparatedProfile(P.def)) {
-        var instrumentType=D.def.resolutionType || P.def.profileType;
+        var instrumentType=D.def.resolutionType;
         instrumentProfileParams(instrumentType).forEach(function (p) { o[p[0]] = Number.isFinite(v['inst.' + p[0]]) ? v['inst.' + p[0]] : p[1]; });
-        o.profileType = instrumentType === 'gsas_cw' ? 'tch_aniso' : instrumentType; o.separated = true;
+        o.profileType = instrumentType; o.separated = true;
         o.broadening = broadeningConfig(P.def.broadening);
         o.cell = cellOf(P.def.system, P.def.uniqueAxis, function (c) { return v[P.prefix + c]; });
         o.uniqueAxis = P.def.uniqueAxis;
@@ -1406,7 +1406,7 @@ function gaussianVarianceGuards(model, only) {
         model.phases.forEach(function (P, pi) {
             if (!D.has[pi]) return;
             var separated = usesSeparatedProfile(P.def),
-                type = separated ? (D.def.resolutionType || P.def.profileType) : P.def.profileType;
+                type = separated ? D.def.resolutionType : P.def.profileType;
             // One instrument polynomial per dataset, however many separated phases share it.
             if (separated && seen[type]) return;
             if (separated) seen[type] = true;

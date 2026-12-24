@@ -74,9 +74,8 @@ const WY_GEOMETRY = WY_L.geometries;
  * which mentions all three symbols but has rank 1. Counting symbols would call
  * that three free parameters, giving the site three search dimensions where it
  * has one - and the excess two would be a flat direction the swarm wastes its
- * time in, with nothing to signal the mistake. Better to fail loudly: if
- * n_free is missing the database was built by an older generator, and the
- * answer is to re-run it rather than to guess.
+ * time in, with nothing to signal the mistake. So a database without n_free is
+ * refused, not guessed at.
  */
 function wyckoffFreedom(w) {
     if (Number.isFinite(w.n_free)) return w.n_free;
@@ -468,7 +467,7 @@ function enumerateAssignments(wyckoff, demand, options = {}) {
             const elName = String(el).charAt(0).toUpperCase() + String(el).slice(1).toLowerCase();
             const lost = excludedFor[e].filter(x => x.mult <= demand[e].count);
             const why = (lost[0] || excludedFor[e][0]).why.replace(/^\S+/, elName).replace(/ but \S+ has /, ' but these positions have ');
-            return { assignments: [], siteSymmetryExcluded: excluded, coordinationConflict: el, error:
+            return { assignments: [], siteSymmetryExcluded: excluded, error:
                 `No Wyckoff assignment gives ${demand[e].count} ${elName} atoms per cell with the ` +
                 `coordination stated for ${elName} (${req.count}${req.mode === 'atleast' ? ' or more' : ''} neighbour${req.count === 1 && req.mode !== 'atleast' ? '' : 's'}` +
                 `${req.geometry ? ', ' + req.geometry : ''}). Site symmetry excludes ` +
@@ -881,12 +880,6 @@ function buildAssignmentTables(assignments, symOpCount, demand, symOps) {
         }
     });
 
-    // Constant pair weight: (sum z)^2 - sum z^2, halved. Identical for every
-    // assignment because the cell contents are.
-    let sz = 0, sz2 = 0;
-    for (const d of demand) { sz += d.z * d.count; sz2 += d.z * d.z * d.count; }
-    const normW = Math.max(1e-6, 0.5 * (sz * sz - sz2));
-
     // CAPACITIES FIRST, PACKING SECOND.
     //
     // The bit layout (site | op << 8 | type << 20) has room for 256 sites and
@@ -944,7 +937,7 @@ function buildAssignmentTables(assignments, symOpCount, demand, symOps) {
     }
 
     return { nTot, maxSites, genSite, genOp, genZ, genType, genPack, genSkip,
-             centring: useCentring ? centring : [], siteProj, siteCount, normW, warnings: [...new Set(warnings)] };
+             centring: useCentring ? centring : [], siteProj, siteCount, warnings: [...new Set(warnings)] };
 }
 
 /**
