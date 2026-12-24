@@ -79,7 +79,7 @@ function search(a, ...Zs) {
   return last(a.history.list('wppf', 'wy'));
 }
 // A space-group test of the intensities of a, as RV.solve records it.
-function tested(a) { const I = a.sv.ints, group = { number: 1, symbol: 'P 1', hall: 'P 1', recs: [] }; a.sv.sgt = { n: 9, laue: '-1', fitRec: group, rows: [{ recs: [group], m: 0, untested: 0, p: .9 }], phaseKey: I.phaseKey, phaseName: I.phaseName, sgSymbol: 'P1', dsId: I.dsId, dsName: I.dsName, stamp: I.stamp }; }
+function tested(a) { const I = a.sv.ints, group = { number: 1, symbol: 'P 1', hall: 'P 1', recs: [] }; a.sv.sgt = { n: 9, axes: I.axes, cell: I.cell, laue: '-1', fitRec: group, rows: [{ recs: [group], m: 0, untested: 0, p: .9 }], phaseKey: I.phaseKey, phaseName: I.phaseName, sgSymbol: 'P1', dsId: I.dsId, dsName: I.dsName, stamp: I.stamp }; }
 // Opens a packed project, as reading its file does.
 async function open(a, file) { await a.RV.cmd.openProject(await a.RV.project.unpack(vm.runInContext('Uint8Array', a.c).from(file))); assert.match(last(a.toasts).message, /^Opened a project/); }
 const statusOf = (a, r) => /^Status\t(.*)$/m.exec(a.history.runReport(r))[1], noteOf = (a, r) => /^Note\t(.*)$/m.exec(a.history.runReport(r))[1];

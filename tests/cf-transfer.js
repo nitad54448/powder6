@@ -14,7 +14,7 @@
     St.setCalculation('wppf');
     const ph=St.makePhase({name:'Source',sg:St.resolveSG(1),cell:{a:5,b:5,c:5},atoms:[{label:'Si1',type:'Si',x:.1,y:.2,z:.3}]});St.addPhase(ph);
     const ds=St.insertDatasets([St.makeDataset({name:'Pattern',tth:Array.from({length:100},(_,i)=>10+i*.5),y:Array(100).fill(100),inst:{bkgN:1,lambda2:0,ratio:0}})],{estimate:false,selectAll:true})[0];
-    const I={phaseKey:ph.key,phaseName:ph.name,dsId:ds.id,dsName:ds.name,sg:ph.sg,cell:St.cellOf(ph,ds.p),ops:ph.ops,wyckoff:ph.wyckoff,stamp:new Date().toISOString(),lambda:ds.inst.lambda1,radiation:'xray',det:[]};
+    const I={phaseKey:ph.key,phaseName:ph.name,dsId:ds.id,dsName:ds.name,sg:ph.sg,axes:ph.axes.slice(),cell:St.cellOf(ph,ds.p),ops:ph.ops,wyckoff:ph.wyckoff,stamp:new Date().toISOString(),lambda:ds.inst.lambda1,radiation:'xray',det:[]};
     // A stronger excluded peak must not consume the formula's atom assignment.
     RV.solve.state.cf={I,stamp:I.stamp,formula:'Na',nameFromFormula:false,
       sites:[{rank:1,x:.1,y:.2,z:.3,height:100,relative:.5,mult:1,wyck:'1a',element:'Na',use:true},
@@ -58,6 +58,15 @@
     change(q('[data-cfuse="0"]'),false);q('[data-sv="cf-export"]').click();await frame();
     check(!q('#dlg').open && model()===beforeCancel,'Formula naming silently selected an excluded site');
     record('formula naming cannot transfer when all sites are excluded');
+    // the phase converted to other axes in the same group: the sites have no place in it, and make a new phase in their own cell
+    change(q('[data-cfuse="0"]'),true);change(q('#sv-cf-assign'),true);await frame();
+    const K=w.SGConvert,own=()=>St.phaseByKey(ph.key),P=[2,0,0,0,1,0,0,0,1],from=own(),cell=St.cellOf(from,from.v),twin=St.makePhase({name:'Same group',sg:St.resolveSG(1),cell:{a:5,b:5,c:5}});St.addPhase(twin,[]);
+    St.convertPhase(from,St.resolveSG(1),K.convertStructure([{label:'Si1',type:'Si',x:.1,y:.2,z:.3,occ:1,B:.5}],from.ops,from.ops,cell,P,[0,0,0],{tol:.1,cell:K.transformCell(cell,P)}),P,[0,0,0]);RV.app.showTab('structure');RV.layout.structureResult('cf',run.id);await frame();
+    q('[data-sv="cf-export"]').click();await frame();const target=q('#dlg [data-key="target"]');
+    check(q('#dlg').open && target.value==='new' && Array.from(target.options,o=>o.value).join()===twin.key+',new' && /This solution is in other axes than Source has now \(a, b, c = 5\.000, 5\.000, 5\.000 Å then, 10\.000, 5\.000, 5\.000 Å now\)/.test(q('#dlg').textContent),'A solution in other axes is offered to its phase: '+q('#dlg').textContent.slice(0,400));
+    const atoms=JSON.stringify(own().atoms);change(q('#dlg [data-key="name"]'),'In its own cell');change(q('#dlg [data-key="riet"]'),false);q('#dlg .primary').click();await frame();await frame();
+    const made=S.phases.find(p=>p.name==='In its own cell');check(made && St.cellOf(made,made.v).a===5 && JSON.stringify(own().atoms)===atoms,'The solution did not make a phase in its own cell');
+    record('a solution in other axes than its phase makes a new phase, and is not offered to the converted one');
     check(!errors.length,'Browser errors: '+errors.join('; '));record('CF transfer has no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',error:e.stack || String(e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

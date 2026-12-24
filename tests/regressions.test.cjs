@@ -73,7 +73,7 @@ function fitted(a = model()) {
 
 // An extraction of dataset a.ds and the structure runs made from it, with what RV.solve always writes in them.
 function extraction(a, stamp = 's1') {
-  return { stamp, dsId: a.ds.id, dsName: a.ds.name, phaseName: 'test', phaseKey: 'p1', sg: { symbol: 'Fm-3m', number: 225, hall: '-F 4 2 3' }, cell: { a: 5, b: 5, c: 5, alpha: 90, beta: 90, gamma: 90 },
+  return { stamp, dsId: a.ds.id, dsName: a.ds.name, phaseName: 'test', phaseKey: 'p1', axes: [1, 0, 0, 0, 1, 0, 0, 0, 1], sg: { symbol: 'Fm-3m', number: 225, hall: '-F 4 2 3' }, cell: { a: 5, b: 5, c: 5, alpha: 90, beta: 90, gamma: 90 },
     lambda: a.ds.inst.lambda1, det: [], refl: [{ h: 1 }, { h: 2 }], pre: { n: 2, available: 2, s2: 1.25, Q: Float64Array.from([1, 0.5, 0.5, 2]), index: [0, 1] } };
 }
 const cfRun = (I, more) => ({ I, o: {}, best: { bestR: .3 }, sites: [], failed: [], ...more });
@@ -519,6 +519,24 @@ function convertible(sgNumber, atoms, cell, hall) {
   a.S.datasets.push(ds);a.state.selectIds([ds.id]);a.state.remapAll();
   return {...a,ph,ds,K:a.context.SGConvert};
 }
+test('a phase records its axes, and a result made in other axes is recognised, also with nearly equal lengths', () => {
+  const start=()=>convertible(62,[{label:'O1',type:'O',x:.1,y:.2,z:.3}],{a:5.44,b:7.65,c:5.36}),swap={P:[0,0,1,0,-1,0,1,0,0],p:[0,0,0]},one=[1,0,0,0,1,0,0,0,1],near=(x,y)=>Array.from(x).forEach((v,i)=>assert.ok(Math.abs(v-y[i])<1e-6,x+' / '+y));
+  let a=start();const St=a.state,H=a.context.RV.history,made={axes:a.ph.axes.slice(),cell:St.cellOf(a.ph,a.ds.p)},now=()=>a.S.phases[0],issue=()=>St.axesIssue('test',now(),made,a.ds.id);
+  near(made.axes,one);assert.equal(issue(),'');
+  H.take('convert');convert(a,62,St.resolveSG('P c m n').hall,swap);assert.equal(a.ph.sg.symbol.replace(/\s/g,''),'Pcmn');near(a.ph.axes,swap.P);
+  assert.equal(issue(),'This test is in other axes than X has now (a, b, c = 5.440, 7.650, 5.360 Å then, 5.360, 7.650, 5.440 Å now).');
+  // a project and a run of History keep the axes, and a project without them is refused
+  const doc=JSON.parse(St.projectJSON([]));near(St.prepareProject(JSON.parse(JSON.stringify(doc))).phases[0].axes,swap.P);near(a.context.RV.fitHistory.phaseDoc(now()).axes,swap.P);
+  for(const axes of [undefined,null,[1,0,0],[1,0,0,0,1,0,0,0,null],'100010001']){doc.phases[0].axes=axes;assert.throws(()=>St.prepareProject(JSON.parse(JSON.stringify(doc))),/phase 1: the axes/);}
+  // undone, or converted back, they are the axes of the result again
+  H.undo();near(now().axes,one);assert.equal(issue(),'');
+  a=start();convert(a,62,St.resolveSG('P c m n').hall,swap);convert(a,62,a.state.resolveSG('P n m a').hall,swap);near(a.ph.axes,one);assert.equal(a.state.axesIssue('test',a.ph,made,a.ds.id),'');
+  // axes that were typed in show in the cell; a refinement does not
+  const p=a.ds.p,k=a.ph.key+'.';p[k+'a']=5.46;assert.equal(a.state.axesIssue('test',a.ph,made,a.ds.id),'');p[k+'a']=7.65;p[k+'b']=5.44;assert.match(a.state.axesIssue('test',a.ph,made,a.ds.id),/then, 7\.650, 5\.440, 5\.360 Å now/);
+  // several conversions: the axes are always those on the first ones
+  const t=convertible(1,[{label:'O1',type:'O',x:.1,y:.2,z:.3}],{a:5,b:6,c:7,alpha:80,beta:95,gamma:101}),first=t.state.cellOf(t.ph,t.ph.v),hall=t.ph.sg.hall;
+  for(const P of [[1,1,0,0,1,0,0,0,1],[0,1,0,0,0,1,1,0,0],[2,0,0,0,1,0,0,1,1]]){convert(t,1,hall,{P,p:[0,0,0]});const c=t.state.cellOf(t.ph,t.ph.v),e=t.K.transformCell(first,t.ph.axes);for(const n of Object.keys(e))assert.ok(Math.abs(c[n]-e[n])<1e-6,n);}
+});
 function convert(a, target, hall, mode) {
   const sg=a.state.resolveSG(target,hall),cell=a.state.cellOf(a.ph,a.ph.v),norm=c=>a.context.normaliseCell(c,sg.system,sg.uniqueAxis);
   const t=mode || a.K.findTransforms(a.ph.ops,sg.ops,cell,{normalise:norm})[0];

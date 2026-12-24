@@ -15,7 +15,7 @@ RV.fitHistory = (function () {
     out.I=name?name(v.I):v.I;return out;
   }
   function recordCopy(r,name){var out=clone(Object.assign({},r,{solution:null}));if(r.solution)out.solution=solutionCopy(r.solution,name);else delete out.solution;return out;}
-  function phaseDoc(p){return {key:p.key,name:p.name,color:p.color,method:p.method,number:p.sg.number,symbol:p.sg.symbol,hall:p.sg.hall,profileType:p.profileType,separatedProfile:p.separatedProfile,broadening:p.broadening,poDir:p.poDir,constraints:p.constraints,restraints:RV.restraintsOf(p.restraints),atoms:p.atoms.map(function(a){return {label:a.label,type:a.type};}),v:p.v,fit:p.fit,provenance:p.provenance || null};}
+  function phaseDoc(p){return {key:p.key,name:p.name,color:p.color,method:p.method,number:p.sg.number,symbol:p.sg.symbol,hall:p.sg.hall,axes:p.axes,profileType:p.profileType,separatedProfile:p.separatedProfile,broadening:p.broadening,poDir:p.poDir,constraints:p.constraints,restraints:RV.restraintsOf(p.restraints),atoms:p.atoms.map(function(a){return {label:a.label,type:a.type};}),v:p.v,fit:p.fit,provenance:p.provenance || null};}
   function observation(d){data[d.dataKey]={key:d.dataKey,tth:d.tth,y:d.y,sig:d.sig,weights:d.weights};return d.dataKey;}
   // The phases of the datasets as they are now. begin() takes them; they enter the table of models with the record, so
   // that nothing that runs meanwhile (the leave-page check) can drop them as unused.
@@ -170,8 +170,10 @@ RV.fitHistory = (function () {
   function text(x){return x==null || typeof x==='string';}
   function number(x){return x==null || Number.isFinite(x);}
   function placedSites(list){return plains(list) && list.every(function(s){return ['x','y','z'].every(function(c){return Number.isFinite(s[c]);});});}
+  // the axes and the cell of a phase when a result was made from it (RV.state.axesIssue)
+  function validMade(x){return St.validAxes(x.axes) && plain(x.cell) && ['a','b','c','alpha','beta','gamma'].every(function(c){return Number.isFinite(x.cell[c]);});}
   function validExtraction(I){
-    return plain(I) && plain(I.sg) && plain(I.cell) && ['a','b','c','alpha','beta','gamma'].every(function(c){return Number.isFinite(I.cell[c]);}) && typeof I.phaseKey==='string' && validId(I.dsId) &&
+    return plain(I) && plain(I.sg) && validMade(I) && typeof I.phaseKey==='string' && validId(I.dsId) &&
       ['stamp','phaseName','dsName'].every(function(k){return typeof I[k]==='string';}) && plains(I.det) && plains(I.refl) && (I.pre==null || plain(I.pre));
   }
   function validSearch(s){return plain(s) && plains(s.trials) && plain(s.quality) && plains(s.quality.shells);}
@@ -366,5 +368,5 @@ RV.fitHistory = (function () {
     // when the live solution is not yet the right one, so the limits are not applied then.
     RV.bus.on('settings',function(k){var limit=k==='historyMB' || k==='historyCount';if((limit || k==='*') && !(limit && applyLimits()))renderUsage();});
   }
-  return {begin:begin,complete:complete,solution:solution,latest:latest,find:find,list:list,keep:keep,inspect:inspect,restore:restore,withResult:withResult,viewing:function(){return busyView;},changed:changed,usage:usage,prune:prune,applyLimits:applyLimits,exportData:exportData,undoSnapshot:undoSnapshot,undoTo:undoTo,importData:importData,validate:validate,validExtraction:validExtraction,validSolution:validSolution,solutionCopy:solutionCopy,observations:function(){S.datasets.forEach(observation);return data;},init:init,render:render,phaseDoc:phaseDoc,runReport:runReport,saveReport:saveReport,saveHistory:saveHistory,remove:remove};
+  return {begin:begin,complete:complete,solution:solution,latest:latest,find:find,list:list,keep:keep,inspect:inspect,restore:restore,withResult:withResult,viewing:function(){return busyView;},changed:changed,usage:usage,prune:prune,applyLimits:applyLimits,exportData:exportData,undoSnapshot:undoSnapshot,undoTo:undoTo,importData:importData,validate:validate,validMade:validMade,validExtraction:validExtraction,validSolution:validSolution,solutionCopy:solutionCopy,observations:function(){S.datasets.forEach(observation);return data;},init:init,render:render,phaseDoc:phaseDoc,runReport:runReport,saveReport:saveReport,saveHistory:saveHistory,remove:remove};
 })();

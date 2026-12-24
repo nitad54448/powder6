@@ -429,7 +429,7 @@ RV.solve = (function () {
     var nv = res.nVar, st = res.stats[0], cell = St.cellOf(ph, ds.p), got = symopsFor(ph.sg);
     SV.ints = {
       stamp: ui.stamp(), phaseKey: ph.key, phaseName: ph.name, dsId: ds.id, dsName: ds.name, sg: Object.assign({}, ph.sg), ops: ph.ops, wyckoff: ph.wyckoff,
-      cell: cell, lambda: ds.inst.lambda1, radiation: ds.inst.radiation, pol: polOf(ds.inst), inst: St.instCopy(ds.inst),
+      axes: ph.axes.slice(), cell: cell, lambda: ds.inst.lambda1, radiation: ds.inst.radiation, pol: polOf(ds.inst), inst: St.instCopy(ds.inst),
       modelVersion:res.modelVersion, covarianceOK:res.covarianceOK, profile: profile, refl: refl, det: det, pre: res.precision, s2: res.chi2red, nVar: nv, Rwp: st.Rwp, chi2: res.chi2red,
       symops: got.error ? null : got.symops, symErr: got.error || ''
     };
@@ -507,7 +507,7 @@ RV.solve = (function () {
     await new Promise(function(resolve){setTimeout(resolve,20);});
     try {
     var out = RV.sgtest.run(Object.assign(inp, { fitRec: rec, cell: I.cell, lambda: I.lambda, truncatedTo: I.pre.n < I.det.length ? I.pre.n : 0 }));
-    out.stamp = I.stamp; out.phaseKey = I.phaseKey; out.phaseName = I.phaseName; out.dsId = I.dsId; out.dsName = I.dsName; out.sgSymbol = I.sg.symbol;
+    out.stamp = I.stamp; out.axes = I.axes; out.cell = I.cell; out.phaseKey = I.phaseKey; out.phaseName = I.phaseName; out.dsId = I.dsId; out.dsName = I.dsName; out.sgSymbol = I.sg.symbol;
     SV.sgt = out;
     if (out.error) ui.toast('Space-group test: ' + out.error, 'warn');
     else {
@@ -523,11 +523,15 @@ RV.solve = (function () {
   /* The test to show, null when there is none. The test of a deleted phase is kept in SV.sgt but not shown: an undo, or
      Set in History, can bring the phase back, and its number is never given to another one. */
   function shownTest() { return sgtPhase(SV.sgt) ? SV.sgt : null; }
+  // Why no group of the test can be set: they are written in the axes that the phase had then. '' when one can.
+  function sgtIssue() { var T = shownTest(), why = T && !T.error ? St.axesIssue('test', sgtPhase(T), T, T.dsId) : ''; return why && why + ' Fit by WPPF and test again.'; }
   // a group chosen in the table of the test sets the space group of the phase that was tested
   function useSetting(number, hall) {
     var ph = SV.sgt ? sgtPhase(SV.sgt) : St.phaseByKey(SV.ints ? SV.ints.phaseKey : SV.phaseKey);
     if (!ph) { ui.toast('The phase is gone.', 'warn'); return; }
     if (S.busy) { ui.toast('A fit is running. Wait for it to finish or press Stop.', 'warn'); return; }
+    var issue = sgtIssue();
+    if (issue) { ui.toast(issue, 'warn'); renderSgtOut(); return; }
     var sg = St.resolveSG(number, hall);
     if (!sg) { ui.toast('Space group ' + number + ' could not be set up.', 'err'); return; }
     if (sg.hall === ph.sg.hall) { ui.toast(ph.name + ' is already in ' + St.sgText(sg) + '.', 'info'); return; }
@@ -1071,15 +1075,16 @@ RV.solve = (function () {
     if (ph.sg.hall !== st.I.sg.hall) { ui.toast('The space group of ' + ph.name + ' is ' + ph.sg.symbol + ' now; this solution is in ' + st.I.sg.symbol + '. Set it back (Phases) to export the sites.', 'warn'); return; }
     if (S.busy) { ui.toast('A fit is running. Wait for it to finish or press Stop.', 'warn'); return; }
     var bad = st.sites.filter(function (s) { return S.tables && !St.scatterer(s.element).xray; }).map(function (s) { return s.element; });
-    var targets = S.phases.filter(function (p) { return p.sg.hall === st.I.sg.hall; });
+    // in other axes the sites have no place in their own phase: they make a new one, with the cell of the solution
+    var moved = St.axesIssue('solution', ph, st.I, st.I.dsId), targets = S.phases.filter(function (p) { return p.sg.hall === st.I.sg.hall && !(moved && p === ph); });
     var transferFields = [
-      { key: 'target', label: 'Destination', type: 'select', value: ph.key, options: targets.map(function (p) { return [p.key, 'Attach to ' + p.name]; }).concat([['new', 'Create a new phase']]) },
+      { key: 'target', label: 'Destination', type: 'select', value: moved ? 'new' : ph.key, options: targets.map(function (p) { return [p.key, 'Attach to ' + p.name]; }).concat([['new', 'Create a new phase']]) },
       { key: 'name', label: 'New phase name', type: 'text', value: ph.name + ' solved', when: 'target:new' },
       { key: 'B', label: 'B (Å²) of every atom', type: 'number', value: 0.5, hint: 'The solution gives positions only; refine B in the Rietveld fit.' },
       { key: 'riet', label: 'Open Rietveld setup after transfer', type: 'checkbox', value: true, hint: 'Review refinement choices in Commands → Datasets, then press FIT.' }
     ];
     if(RV.workspace)transferFields.splice(2,0,Object.assign(RV.workspace.targetField('Assign new phase to'),{when:'target:new'}));
-    var res = await ui.prompt('Copy solution to phase',transferFields,'Copy atoms','Source: <b>'+esc(st.label)+'</b> · '+esc(st.I.phaseName)+' · '+esc(st.I.dsName)+'. '+plural(st.sites.length,'site')+'. Replacing an existing phase updates its atomic model in every dataset using it; obsolete atomic constraints are removed. Creating a new phase keeps the source model. The original solution remains in History.'+(bad.length ? ' <span class="warn">Not in the X-ray table: ' + esc(bad.join(', ')) + '.</span>' : ''),{
+    var res = await ui.prompt('Copy solution to phase',transferFields,'Copy atoms','Source: <b>'+esc(st.label)+'</b> · '+esc(st.I.phaseName)+' · '+esc(st.I.dsName)+'. '+plural(st.sites.length,'site')+'. Replacing an existing phase updates its atomic model in every dataset using it; obsolete atomic constraints are removed. Creating a new phase keeps the source model. The original solution remains in History.'+(moved ? ' <span class="warn">' + esc(moved + ' Copy it to a new phase, or convert ' + ph.name + ' back first.') + '</span>' : '')+(bad.length ? ' <span class="warn">Not in the X-ray table: ' + esc(bad.join(', ')) + '.</span>' : ''),{
       after:'<p class="hint" data-transfer-impact></p>',onOpen:function(body){function impact(){var choice=body.querySelector('[data-key="target"]').value,dest=St.phaseByKey(choice),ds=dest?St.holdersOf(dest):RV.workspace?RV.workspace.targets(body.querySelector('[data-key="targets"]').value):[];body.querySelector('[data-transfer-impact]').textContent='Affected datasets: '+ds.length+' · '+ds.map(function(d){return d.name;}).join(', ');}body.addEventListener('change',impact);impact();}
     });
     if (!res) return;
@@ -1365,10 +1370,10 @@ RV.solve = (function () {
       cfHelp.classList.toggle('sv-warn', !!h.warn);
     }
   }
-  function chipsOf(recs, max) {
-    var shown = recs.slice(0, max).map(function (r) {
-      return '<button type="button" class="sgt-set" data-sgset="' + esc(r.number + '|' + r.hall) + '" title="' + esc('Set the phase to ' + RV.sgtest.label(r) + ' (No. ' + r.number + (r.setting_description ? ', ' + r.setting_description : '') + ')') + '">' + esc(RV.sgtest.label(r)) + '</button>';
-    }).join('');
+  // the button that sets a group of the test; issue: why it cannot
+  function chipOf(r, text, issue) { return '<button type="button" class="sgt-set" data-sgset="' + esc(r.number + '|' + r.hall) + '"' + (issue ? ' disabled' : '') + ' title="' + esc(issue || 'Set the phase to ' + RV.sgtest.label(r) + ' (No. ' + r.number + (r.setting_description ? ', ' + r.setting_description : '') + ')') + '">' + esc(text) + '</button>'; }
+  function chipsOf(recs, max, issue) {
+    var shown = recs.slice(0, max).map(function (r) { return chipOf(r, RV.sgtest.label(r), issue); }).join('');
     return shown + (recs.length > max ? ' <span class="sub">+' + (recs.length - max) + ' more</span>' : '');
   }
   function renderSgtOut() {
@@ -1378,16 +1383,17 @@ RV.solve = (function () {
     if (!T) { el.innerHTML = SV.ints ? '' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'; return; }
     if (cur && tested !== cur) { el.innerHTML = '<p class="hint">The last space-group test is of ' + esc(tested.name) + ' in ' + esc(T.dsName) + '. Select ' + esc(tested.name) + ' in WPPF intensities to see it, or test the space groups of ' + esc(cur.name) + '.</p>'; return; }
     if (T.error) { el.innerHTML = '<p class="sv-warn">' + esc(T.error) + '</p>'; return; }
-    var rows = T.rows.slice(0, 16), fitLab = RV.sgtest.label(T.fitRec), open = T.openRec, older = !SV.ints || SV.ints.stamp !== T.stamp;
+    var rows = T.rows.slice(0, 16), fitLab = RV.sgtest.label(T.fitRec), open = T.openRec, older = !SV.ints || SV.ints.stamp !== T.stamp, issue = sgtIssue();
     el.innerHTML = '<p>' + esc(plural(T.n, 'intensity')) + ' of ' + esc(T.phaseName) + ' in ' + esc(T.dsName) + (T.truncatedTo ? ' (the ' + esc(T.truncatedTo) + ' lowest-angle)' : '') + ', Laue class ' + esc(T.laue) + ': ' + plural(T.rows.length, 'set') + ' of absences among the settings. ' +
         'Fitted in ' + esc(fitLab) + '. <span class="sub">Extraction of ' + esc(T.stamp) + (older ? ', not the last one' : '') + '.</span></p>' +
+      (issue ? '<p class="sv-warn" id="sv-sgt-old">' + esc(issue) + '</p>' : '') +
       (T.wppfIsOpen ? '' : '<p class="sv-warn">' + esc(fitLab) + ' already forbids some reflections of the Laue class' + (T.missingCount ? ' (' + esc(T.missingCount) + ' in the range)' : '') + ': they were never measured, so the groups that differ only there are not told apart (column Untested).' +
-        (open ? ' For a complete test, fit in ' + esc(RV.sgtest.label(open)) + ' first. <button type="button" class="sgt-set" data-sgset="' + esc(open.number + '|' + open.hall) + '">Set ' + esc(RV.sgtest.label(open)) + '</button>' : '') + '</p>') +
+        (open ? ' For a complete test, fit in ' + esc(RV.sgtest.label(open)) + ' first. ' + chipOf(open, 'Set ' + RV.sgtest.label(open), issue) : '') + '</p>') +
       '<div class="table-wrap"><table class="grid compact sgt"><thead><tr><th>#</th><th>Space groups with these absences <span class="sub">(click one to set it)</span></th><th title="Reflections among those tested that the groups declare absent">Absent</th>' +
         '<th title="Absent reflections the WPPF fit never contained">Untested</th><th title="Mean I/σ of the reflections declared absent">⟨I/σ⟩</th><th title="The largest I/σ among them">max I/σ</th><th>Probability</th></tr></thead><tbody>' +
       rows.map(function (r, i) {
         var w = Math.max(0, Math.min(100, 100 * r.p));
-        return '<tr' + (i === 0 ? ' class="best"' : '') + '><td>' + (i + 1) + '</td><td class="sgt-sets">' + chipsOf(r.recs, 6) + '</td><td>' + esc(r.m) + '</td><td>' + esc(r.untested || '') + '</td><td>' + (r.m ? f(r.meanIsig, 2) : '—') + '</td><td>' + (r.m ? f(r.maxIsig, 1) : '—') + '</td>' +
+        return '<tr' + (i === 0 ? ' class="best"' : '') + '><td>' + (i + 1) + '</td><td class="sgt-sets">' + chipsOf(r.recs, 6, issue) + '</td><td>' + esc(r.m) + '</td><td>' + esc(r.untested || '') + '</td><td>' + (r.m ? f(r.meanIsig, 2) : '—') + '</td><td>' + (r.m ? f(r.maxIsig, 1) : '—') + '</td>' +
                '<td class="sgt-p"><span class="bar"><i style="width:' + w.toFixed(1) + '%"></i></span>' + (r.p >= 1e-3 ? (100 * r.p).toFixed(1) + ' %' : r.p > 1e-300 ? r.p.toExponential(1) : '≈ 0') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       (T.rows.length > rows.length ? '<p class="hint">' + (T.rows.length - rows.length) + ' less likely sets are not shown.</p>' : '') +
@@ -1744,7 +1750,7 @@ RV.solve = (function () {
   function checkArchive(value){
     function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
     function need(ok,what){if(!ok)throw new Error('invalid project: '+what+' cannot be read');}
-    function test(T){return plain(T.fitRec) && (T.openRec==null || plain(T.openRec)) && Array.isArray(T.rows) && T.rows.every(function(r){return plain(r) && Array.isArray(r.recs) && !!r.recs.length && r.recs.every(plain);});}
+    function test(T){return H.validMade(T) && plain(T.fitRec) && (T.openRec==null || plain(T.openRec)) && Array.isArray(T.rows) && T.rows.every(function(r){return plain(r) && Array.isArray(r.recs) && !!r.recs.length && r.recs.every(plain);});}
     if(value==null)return;
     need(plain(value),'the structure solution');
     var H=RV.fitHistory,T=value.sgt;
@@ -1833,7 +1839,7 @@ RV.solve = (function () {
     // An extraction is current while its dataset's fit, values and phase definition are (prepared() compares them), so
     // an unrelated edit, a rename or a colour leaves it usable.
     RV.bus.on('phases', refresh);
-    RV.bus.on('params', function () { if (active()) { renderBar(); renderInt(); renderDensity(); } else dirty = true; });
+    RV.bus.on('params', function () { if (active()) { renderBar(); renderInt(); renderDensity(); renderSgtOut(); } else dirty = true; });
     RV.bus.on('stats', function () { if (active()) renderBar(); else dirty = true; });
     RV.bus.on('phaseSel', function () { var cur = St.currentPhase(); if (cur && cur.method === 'wppf' && cur.key !== SV.phaseKey) { SV.phaseKey = cur.key; refresh(); } });
     ['datasets', 'selection', 'tables'].forEach(function (ev) { RV.bus.on(ev, function () { if (!dataset()) SV.dsId = null; refresh(); }); });

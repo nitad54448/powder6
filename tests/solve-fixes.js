@@ -224,6 +224,28 @@
     RV.cmd.undo();await frame();check(sgtOut().querySelector('.sgt-set') && /of Synthetic Si/.test(sgtOut().textContent),'The test did not come back with its phase: '+sgtOut().textContent.slice(0,160));
     record('The space-group test is shown and applied only for the phase it was run on, saved with it, and comes back with it after Ctrl+Z');
 
+    // 8. Its groups are written in the axes that the phase had: after Convert they are no choice, also when a and c differ by 2 %
+    {S.phases.slice().forEach(p=>St.removePhase(p.key));St.removeDatasets(S.datasets.map(d=>d.id));St.setCalculation('rietveld');
+    const po=St.makePhase({name:'Perovskite',sg:St.resolveSG('P n m a'),cell:{a:5.44,b:7.65,c:5.36},atoms:[{label:'La1',type:'La',x:.03,y:.25,z:.99,B:.5,occ:1}]}),key=po.key;St.addPhase(po);
+    const dp=St.insertDatasets([St.makeDataset({name:'Perovskite pattern',tth:Array.from({length:1800},(_,i)=>15+i*.05),y:Array(1800).fill(100),inst:{bkgN:1,lambda2:0,ratio:0}})])[0];
+    St.selectIds([dp.id]);dp.p[key+'.scale']=.0004;dp.p.bkg0=10;dp.y=w.RVCore.evaluate(St.problemFor([dp]),0).ycalc;St.setCalculation('wppf');Object.keys(dp.fit).forEach(n=>dp.fit[n]=false);await RV.cmd.fit();
+    RV.app.showTab('structure');await frame();sv.phaseKey=key;await until(()=>sv.ints && sv.ints.phaseKey===key && !S.busy && !q('#solve [data-sv="sgt"]').disabled,'the intensities of the perovskite');
+    q('#solve [data-sv="sgt"]').click();await until(()=>sv.sgt && sv.sgt.phaseKey===key && !S.busy,'the space-group test of the perovskite');
+    const nowP=()=>St.phaseByKey(key),chips=()=>[...sgtOut().querySelectorAll('.sgt-set')],open=()=>chips().length>3 && chips().every(b=>!b.disabled) && !q('#sv-sgt-old'),shut=why=>chips().length>3 && chips().every(b=>b.disabled && why.test(b.title)) && !!q('#sv-sgt-old') && why.test(q('#sv-sgt-old').textContent),idle=()=>until(()=>!S.busy,'the calculation to end');
+    check(open(),'The groups of a new test cannot be set');
+    // one of them set: the axes are the same, and the others can be set still
+    const other=chips().find(b=>hallOf(b)!==nowP().sg.hall);RV.history.take('before');other.click();await frame();await idle();check(nowP().sg.hall===hallOf(other) && open(),'After one group is set the others cannot be');RV.cmd.undo();await frame();await idle();check(open(),'The groups cannot be set after the undo');
+    const K=w.SGConvert,sg=St.resolveSG('P c m n'),P=[0,0,1,0,-1,0,1,0,0],from=nowP(),cell=St.cellOf(from,from.v),conv=K.convertStructure(from.atoms.map(a=>Object.assign({label:a.label,type:a.type,occ:1,B:.5},Object.fromEntries(['x','y','z'].map(c=>[c,from.v[key+'.'+a.label+'.'+c]])))),from.ops,sg.ops,cell,P,[0,0,0],{tol:.1,cell:K.transformCell(cell,P)});
+    check(!conv.violations.length,'The conversion failed: '+conv.violations[0]);RV.history.take('convert');St.convertPhase(from,sg,conv,P,[0,0,0]);await frame();await idle();
+    const otherAxes=/This test is in other axes than Perovskite has now \(a, b, c = 5\.440, 7\.650, 5\.360 Å then, 5\.360, 7\.650, 5\.440 Å now\)\. Fit by WPPF and test again\./;
+    check(shut(otherAxes),'The groups of the test can be set in other axes: '+sgtOut().textContent.slice(0,300));
+    const forced=chips().find(b=>hallOf(b)!==nowP().sg.hall),hall=nowP().sg.hall;forced.disabled=false;forced.click();await frame();check(nowP().sg.hall===hall && shut(otherAxes),'A group in other axes was set');
+    // in a saved project too; undone, they can be set again
+    const file=await RV.project.pack();RV.cmd.undo();await frame();await idle();check(open(),'The groups cannot be set after the conversion is undone');
+    const typed=St.byId(dp.id).p;typed[key+'.a']=7.65;typed[key+'.b']=5.44;RV.bus.emit('params',{});await frame();check(shut(/then, 7\.650, 5\.440, 5\.360 Å now/),'The groups can be set after another cell was typed in');
+    RV.ui.confirm=async()=>true;await RV.cmd.openProject(await RV.project.unpack(file));await frame();await idle();RV.app.showTab('structure');await frame();check(shut(otherAxes),'The groups of the test can be set in other axes in an opened project: '+sgtOut().textContent.slice(0,300));}
+    record('The groups of a space-group test cannot be set once the phase has other axes: converted, typed in, or in an opened project');
+
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:String(e && e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

@@ -2,6 +2,16 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 6.0.0 - 24 December 2026
+
+The space-group test after a conversion to other axes. The project format becomes 7 and no older format is read, which makes this a MAJOR release.
+
+1. **Project format 7.** A project saved by version 5.0.1 or earlier no longer opens. It is refused with a message that names the version that saved it, and the file is not changed: open it with that version. Nothing converts older projects.
+2. **Space-group test in other axes.** After **Convert…** the groups in the table of an earlier test could still be set, although they are written in the axes that the phase had then. The phase could so get a space group that is wrong for its cell, for example *Pnma* on the axes of *Pbnm*. The groups are now disabled, with the reason and both cells above the table, until the test is run again. The same holds when another cell is typed in (a change of more than 3 % or 3°), and in a saved project. After Ctrl+Z they can be set again.
+3. **Axes of a phase.** A phase now records its axes relative to those it was made with, and the WPPF intensities and the test record the axes and the cell they were made in. A change of axes is so recognised also when the lengths are nearly the same, as when *a* and *c* of a perovskite are exchanged.
+4. **Solutions in other axes.** A charge-flipping or Wyckoff solution could be copied to its phase after that phase was converted to other axes in the same space group. The atoms then came to wrong places. Such a solution now makes a new phase, with its own cell. The peaks of a Fourier map are checked in the same way.
+5. **Validation.** The Node suite `regressions` checks the axes through Convert, undo, projects and History. The pages `solve-fixes`, `cf-transfer` and `fourier` check points 2 and 4.
+
 ## 5.0.1 - 24 December 2026
 
 Three corrections. The project format is the same.

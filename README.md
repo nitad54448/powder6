@@ -1,6 +1,6 @@
 # Powder 6
 
-Version **5.0.1**, 24 December 2026. See [corrections](CHANGELOG.md).
+Version **6.0.0**, 24 December 2026. See [corrections](CHANGELOG.md).
 
 Refine powder diffraction patterns in the browser. Several phases and several patterns in one session, each phase by **Rietveld**, **Le Bail** or **WPPF**, fitted individually or in one global fit, with **structure solution** from the extracted intensities. Everything runs locally; nothing is uploaded.
 
@@ -153,7 +153,7 @@ Set and Keep are independent: use both to restore a run and retain it for later.
 
 Projects are compressed archives saved as `.project`; a file named `.archive` and any zip holding `project.json` open too. Observation columns, the precision matrix of each WPPF extraction and the density map of charge flipping are binary entries, with JSON model and history metadata; each extraction is stored once, and the structure solutions made from it refer to it. The limits on the size of a project are checked when it is saved, so a saved project can be opened again. The project is made before the file is chosen, because the browser empties an existing file as soon as it is chosen: when the project cannot be made, no file is touched. A project that takes more than a few seconds to make asks for one more click before the file dialog.
 
-Only project format 6 is read, the format of version 4.0.0 and later. A project saved by an earlier version is refused with a message that names that version, and is not changed. To open it, use version 3.0.1 (commit `5191317` of this repository) for a project of 3.0.0 or 3.0.1, and version 2.51.1 (commit `9b195a2`) for an older one. Version 2.51.1 does not check what a project file holds as strictly, and a file made to do harm can run a script in its page, so open only projects that you trust with it.
+Only project format 7 is read, the format of version 6.0.0 and later. A project saved by an earlier version is refused with a message that names that version, and is not changed. To open it, use version 5.0.1 (commit `b3bcca2` of this repository) for a project of 4.0.0 to 5.0.1, version 3.0.1 (commit `5191317`) for one of 3.0.0 or 3.0.1, and version 2.51.1 (commit `9b195a2`) for an older one. Version 2.51.1 does not check what a project file holds as strictly, and a file made to do harm can run a script in its page, so open only projects that you trust with it.
 
 Full saves include retained history; compact saves include the current fit of each method and kept records. CF sites and candidates are retained; the density map of charge flipping is optional. The completed save reports its compressed size.
 

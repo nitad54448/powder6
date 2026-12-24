@@ -72,13 +72,12 @@ RV.fourier = (function(){
     return '';
   }
   /* Why a peak of the map cannot be added to the phase, or '' when it can. The map has the axes and the origin that the
-     phase had then. Convert, an undo or Set in History can give it others, also in the same space group, so the cell and
-     the atoms of the map must still be those of the phase: a refinement changes them by less than 3 % and 0.3 Å. */
+     phase had then, and Convert, an undo or Set in History can give it others. Another origin in the same space group
+     shows in the atoms: those of the map must still be where they were (a refinement moves them by less than 0.3 Å). */
   function outdated(R){
     var ph=St.phaseByKey(R.phaseKey),ds=St.byId(R.dsId),again=' Compute the map again.';if(!ph)return 'The phase of this map is gone.';
     if(ph.sg.hall!==R.sg.hall)return 'This map is in '+R.sg.symbol+' and '+ph.name+' is in '+ph.sg.symbol+' now.'+again;
-    var v=!R.model&&ds&&St.hasPhase(ds,ph)?ds.p:ph.v,cell=St.cellOf(ph,v),G=metricTensor(R.cell),kept=0;
-    if(!cell||['a','b','c'].some(function(k){return !(Math.abs(cell[k]/R.cell[k]-1)<0.03);})||['alpha','beta','gamma'].some(function(k){return !(Math.abs(cell[k]-R.cell[k])<3);}))return 'The cell of '+ph.name+' is no longer that of this map.'+again;
+    var axes=St.axesIssue('map',ph,R,R.dsId),v=!R.model&&St.hasPhase(ds,ph)?ds.p:ph.v,G=metricTensor(R.cell),kept=0;if(axes)return axes+again;
     var moved=R.atoms.some(function(a){
       var at=ph.atoms.filter(function(x){return x.label===a.label;})[0];if(!at)return false;
       var p=RVCore.sitePosition(at.site,['x','y','z'].map(function(c){return v[ph.key+'.'+at.label+'.'+c];}));kept++;
@@ -104,7 +103,7 @@ RV.fourier = (function(){
     try{
       res=FM.build({cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),radiation:I.radiation||'xray',formFactor:RVCore.formFactor,refl:I.refl,type:o.type,dmin:dmin,oversample:o.fine?2:1,minSigma:o.minSigma});
     }catch(e){status(e.message,true);return;}
-    FO.result={res:res,phaseKey:ph.key,phaseName:ph.name,dsName:ds.name,dsId:ds.id,type:o.type,radiation:I.radiation||'xray',sg:I.sg,cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),model:v!==ds.p,from:v===ds.p?ds.name:'starting model',neg:null};
+    FO.result={res:res,phaseKey:ph.key,phaseName:ph.name,dsName:ds.name,dsId:ds.id,type:o.type,radiation:I.radiation||'xray',sg:I.sg,axes:I.axes,cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),model:v!==ds.p,from:v===ds.p?ds.name:'starting model',neg:null};
     status('Map computed: '+res.N+'³ points, '+res.nRefl+' reflections to '+res.dmin.toFixed(2)+' Å ('+res.nObs+' with observed intensity).'+(res.notes.length?' '+res.notes.join(' '):''));
     render();
     if(RV.layout&&RV.layout.structureKind()!=='fo')RV.layout.structureResult('fo');else show();

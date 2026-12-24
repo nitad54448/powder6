@@ -6,7 +6,7 @@ RV.project = (function(){
   var St=RV.state,S=St.S,columns=['tth','y','sig','weights'];
   /* The project format. One version is written and read, and nothing is converted: a change to what a file holds raises
      VERSION, and a file of another version is refused with a message that names the Powder 6 that wrote it. */
-  var FORMAT='powder6-project',VERSION=6;
+  var FORMAT='powder6-project',VERSION=7;
   function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
   // why doc cannot be read as a project, '' when it can
   function formatIssue(doc){

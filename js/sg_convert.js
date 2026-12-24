@@ -476,7 +476,7 @@
     return job;
   }
 
-  var api = { useWasm:useWasm, findSymmetryWasm:findSymmetryWasm, symmetryJob:symmetryJob, speciesKeys:speciesKeys, OCC_TOL:OCC_TOL, det3: det3, opXyz: opXyz, inv3: inv3, metric: metric, cellFromMetric: cellFromMetric, transformCell: transformCell, parseBasis: parseBasis, parseShift: parseShift,
+  var api = { useWasm:useWasm, findSymmetryWasm:findSymmetryWasm, symmetryJob:symmetryJob, speciesKeys:speciesKeys, OCC_TOL:OCC_TOL, det3: det3, mul3: mul3, opXyz: opXyz, inv3: inv3, metric: metric, cellFromMetric: cellFromMetric, transformCell: transformCell, parseBasis: parseBasis, parseShift: parseShift,
               formatBasis: formatBasis, formatShift: formatShift, opToNew: opToNew, opToOld: opToOld, relation: relation,
               findTransforms: findTransforms, metricMisfit: metricMisfit, convertStructure: convertStructure, derive: derive, hklToNew: hklToNew, IDENTITY: I3.slice() };
   root.SGConvert = api;

@@ -134,7 +134,7 @@
     RV.cmd.undo();await idle();check(now().sg.symbol.replace(/ /g,'')==='Pbnm' && can(),'The peaks cannot be added after the undo: '+why().textContent);
     convert(St.resolveSG('P b n m'),[1,0,0,0,1,0,0,0,1],[.5,0,0]);await idle();check(now().sg.symbol.replace(/ /g,'')==='Pbnm' && cannot(/atoms of PbS are no longer where they were/),'The origin was moved in the same group, and the peaks can be added: '+why().textContent);
     RV.cmd.undo();await idle();check(can(),'The peaks cannot be added after the origin is back: '+why().textContent);
-    ['a','b','c'].forEach(c=>{vals()[key+'.'+c]*=1.05;});RV.bus.emit('params',{});await idle();check(cannot(/cell of PbS is no longer/),'The cell is another, and the peaks can be added');['a','b','c'].forEach(c=>{vals()[key+'.'+c]/=1.05;});
+    ['a','b','c'].forEach(c=>{vals()[key+'.'+c]*=1.05;});RV.bus.emit('params',{});await idle();check(cannot(/This map is in other axes than PbS has now/),'The cell is another, and the peaks can be added');['a','b','c'].forEach(c=>{vals()[key+'.'+c]/=1.05;});
     vals()[key+'.Pb1.x']+=.01;RV.bus.emit('params',{});await idle();check(can(),'A small shift, as in a refinement, disables the peaks');
     const prompt=RV.ui.prompt;RV.ui.prompt=async(t,f)=>Object.assign(Object.fromEntries(f.map(x=>[x.key,x.value])),{type:'S'});add()[0].click();{const end=Date.now()+5000;while(now().atoms.length===count && Date.now()<end)await wait(20);}await frame();RV.ui.prompt=prompt;check(now().atoms.length===count+1,'The peak was not added: '+q('#status-msg').textContent);check(can(),'After one peak the others cannot be added: '+why().textContent);
     record('the peaks of a map in other axes or with another origin cannot be added, with the reason; the Holes box stays in step with the map');

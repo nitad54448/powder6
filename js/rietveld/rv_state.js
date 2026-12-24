@@ -9,8 +9,8 @@
  *            monoTth, polFrac, tthMin, tthMax, bkgType 'cheb' | 'spline', bkgN (Chebyshev terms), bkgX (spline anchors,
  *            2theta), excl [[lo, hi], ...] (excluded regions) }
  *  Phase   { key 'p1', name, method 'rietveld' | 'lebail' | 'wppf', sg {number, symbol, hall, system, laue, setting,
- *            uniqueAxis}, ops, wyckoff, profileType, poDir [h, k, l], atoms [{ label, type, site }], v {name: value},
- *            fit {name: bool} }
+ *            uniqueAxis}, ops, wyckoff, axes (its axes on those it was made with: 9 numbers, the columns are a', b', c'),
+ *            profileType, poDir [h, k, l], atoms [{ label, type, site }], v {name: value}, fit {name: bool} }
  *
  *  As in Yappari, every dataset holds its own value of every parameter: its instrument and background, and the
  *  parameters of every phase in it. A dataset holds every phase unless one is taken out of it (a mixture measured in
@@ -809,6 +809,18 @@ RV.state = (function () {
     used.add(l);
     return l;
   }
+  function validAxes(m) { return Array.isArray(m) && m.length === 9 && m.every(function (x) { return Number.isFinite(x); }); }
+  /* Why a result (what: 'map', 'test', 'solution') does not fit its phase any more, or '' when it does. made: { axes, cell }
+     of the phase when the result was made. Convert gives a phase other axes, also in the same space group or with nearly
+     the same lengths; other axes can also be typed in, and then only the cell shows it (a refinement changes it by less
+     than 3 % and 3°). dsId: the dataset of the result, whose cell is the one to compare. */
+  function axesIssue(what, ph, made, dsId) {
+    var ds = byId(dsId), now = cellOf(ph, hasPhase(ds, ph) ? ds.p : ph.v), was = made.cell;
+    if (now && ['a', 'b', 'c'].every(function (k) { return Math.abs(now[k] / was[k] - 1) < 0.03; }) && ['alpha', 'beta', 'gamma'].every(function (k) { return Math.abs(now[k] - was[k]) < 3; }) &&
+        made.axes.every(function (x, i) { return Math.abs(x - ph.axes[i]) < 1e-6; })) return '';
+    function text(c) { return c ? [c.a, c.b, c.c].map(function (x) { return x.toFixed(3); }).join(', ') + ' Å' : 'unknown'; }
+    return 'This ' + what + ' is in other axes than ' + ph.name + ' has now (a, b, c = ' + text(was) + ' then, ' + text(now) + ' now).';
+  }
   /* o = { name, sg (from resolveSG), cell {a ... gamma}, atoms [{label, type, x, y, z, occ, B}], profileType, poDir, color }
      The positions are put exactly on their sites: a coordinate typed as 0.3333 becomes 1/3 where the site says so.
      The internal method field mirrors the active calculation; it is not a phase setting. */
@@ -826,7 +838,7 @@ RV.state = (function () {
     var key = nextPhaseKey(), sg = o.sg, atoms = o.atoms || [];
     var method = S.calculation || 'lebail';
     var ph = { key: key, color: /^#[0-9a-f]{6}$/i.test(o.color || '') ? o.color : null, name: o.name || ('phase ' + key.slice(1)), method: method, sg: { number: sg.number, symbol: sg.symbol, hall: sg.hall, system: sg.system, laue: sg.laue, setting: sg.setting, uniqueAxis: sg.uniqueAxis },
-               ops: sg.ops, wyckoff: sg.wyckoff, profileType: o.profileType || 'gsas_cw', separatedProfile: o.separatedProfile === true || !o.profileType || o.profileType==='gsas_cw', broadening: RVCore.broadeningConfig(o.broadening), poDir: (o.poDir || [0, 0, 1]).slice(), constraints:JSON.parse(JSON.stringify(o.constraints || [])), restraints:RV.restraintsOf(o.restraints), atoms: [], v: {}, fit: {} };
+               ops: sg.ops, wyckoff: sg.wyckoff, axes: [1, 0, 0, 0, 1, 0, 0, 0, 1], profileType: o.profileType || 'gsas_cw', separatedProfile: o.separatedProfile === true || !o.profileType || o.profileType==='gsas_cw', broadening: RVCore.broadeningConfig(o.broadening), poDir: (o.poDir || [0, 0, 1]).slice(), constraints:JSON.parse(JSON.stringify(o.constraints || [])), restraints:RV.restraintsOf(o.restraints), atoms: [], v: {}, fit: {} };
     var cell = normaliseCell(o.cell || { a: 5 }, sg.system, sg.uniqueAxis) || normaliseCell({ a: 5 }, sg.system, sg.uniqueAxis), k = key + '.';
     if(!(cellVolume(cell)>0) || !buildInvDsq(cell))throw new Error('Invalid unit-cell metric: check the lengths and angles.');
     C.cellParams(sg.system, sg.uniqueAxis).forEach(function (c) { ph.v[k + c] = cell[c]; ph.fit[k + c] = false; });
@@ -1044,7 +1056,7 @@ RV.state = (function () {
     var constraints = (ph.constraints || []).length;
     // the new group
     ph.sg = { number: sg.number, symbol: sg.symbol, hall: sg.hall, system: sg.system, laue: sg.laue, setting: sg.setting, uniqueAxis: sg.uniqueAxis };
-    ph.ops = sg.ops; ph.wyckoff = sg.wyckoff; ph.atoms = []; ph.constraints = [];
+    ph.ops = sg.ops; ph.wyckoff = sg.wyckoff; ph.axes = K.mul3(ph.axes, P); ph.atoms = []; ph.constraints = [];
     ph.poDir = K.hklToNew(ph.poDir, P);
     var broad = C.broadeningConfig(ph.broadening);
     broad.sizeAxis = K.hklToNew(broad.sizeAxis, P); broad.strainAxis = K.hklToNew(broad.strainAxis, P);
@@ -1564,7 +1576,7 @@ RV.state = (function () {
       calculation: S.calculation, calculationOptions: S.calculationOptions, fitmode:load('fitmode') || 'single', phaseSelection:S.phaseSel, presetDefaults:S.presetDefaults, settings: S.settings, shared: S.shared, limits: lim,
       absorption: RV.absorption && RV.absorption.exportUser ? RV.absorption.exportUser() : null,
       phases: S.phases.map(function (ph) {
-        return { key: ph.key, color: ph.color || null, name: ph.name, method: ph.method, number: ph.sg.number, symbol: ph.sg.symbol, hall: ph.sg.hall, profileType: ph.profileType, separatedProfile: ph.separatedProfile === true, broadening: RVCore.broadeningConfig(ph.broadening), poDir: ph.poDir,
+        return { key: ph.key, color: ph.color || null, name: ph.name, method: ph.method, number: ph.sg.number, symbol: ph.sg.symbol, hall: ph.sg.hall, axes: ph.axes, profileType: ph.profileType, separatedProfile: ph.separatedProfile === true, broadening: RVCore.broadeningConfig(ph.broadening), poDir: ph.poDir,
                  constraints:JSON.parse(JSON.stringify(ph.constraints || [])), restraints:RV.restraintsOf(ph.restraints), provenance:ph.provenance || null, atoms: ph.atoms.map(function (a) { return { label: a.label, type: a.type }; }), v: mapOut(ph.v), fit: ph.fit };
       }),
       datasets: S.datasets.map(function (d) {
@@ -1604,9 +1616,10 @@ RV.state = (function () {
       if(!validPhaseKey(key))bad('phase '+(i+1)+': invalid phase key');if(usedKeys.has(key))bad('duplicate phase key '+key);usedKeys.add(key);
       var sg = resolveSG(p.number, p.hall) || resolveSG(p.symbol);
       if (!sg) bad('phase ' + (i + 1) + ': unknown space group ' + (p.symbol || p.number));
+      if (!validAxes(p.axes)) bad('phase ' + (i + 1) + ': the axes');
       var ph = { key: key, color: /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : null, name: String(p.name || key), method: C.METHODS.indexOf(p.method) >= 0 ? p.method : 'rietveld',
                  sg: { number: sg.number, symbol: sg.symbol, hall: sg.hall, system: sg.system, laue: sg.laue, setting: sg.setting, uniqueAxis: sg.uniqueAxis },
-                 ops: sg.ops, wyckoff: sg.wyckoff, profileType: C.PROFILE_PARAMS[p.profileType] ? p.profileType : 'simple_pvoigt', separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening),
+                 ops: sg.ops, wyckoff: sg.wyckoff, axes: p.axes.slice(), profileType: C.PROFILE_PARAMS[p.profileType] ? p.profileType : 'simple_pvoigt', separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening),
                  constraints:JSON.parse(JSON.stringify(p.constraints || [])), restraints:RV.restraintsOf(p.restraints), provenance:p.provenance || null, poDir: Array.isArray(p.poDir) && p.poDir.length === 3 ? p.poDir.map(Number) : [0, 0, 1], atoms: [], v: numMap(p.v, 'phase values'), fit: isObj(p.fit) ? Object.assign({}, p.fit) : {} };
       var cell = cellOf(ph, ph.v);
       if (!cell) bad('phase ' + ph.name + ': no cell');
@@ -1704,7 +1717,7 @@ RV.state = (function () {
     selectIds: selectIds, toggle: toggle, setFocus: setFocus, range: range, selectAll: selectAll, selected: selected, first: first,
     currentPhase: currentPhase, selectPhase: selectPhase, makePhase: makePhase, addAtomTo: addAtomTo, addPhase: addPhase, removePhase: removePhase,
     hasPhase: hasPhase, phasesIn: phasesIn, participatingPhases:participatingPhases, holdersOf: holdersOf, setPhaseIn: setPhaseIn,
-    phaseChanged: phaseChanged, renameAtom: renameAtom, removeAtom: removeAtom, replaceAtoms: replaceAtoms, setPhaseSG: setPhaseSG, convertPhase: convertPhase, allSettings: allSettings, cleanLabel: cleanLabel,
+    phaseChanged: phaseChanged, renameAtom: renameAtom, removeAtom: removeAtom, replaceAtoms: replaceAtoms, setPhaseSG: setPhaseSG, convertPhase: convertPhase, validAxes: validAxes, axesIssue: axesIssue, allSettings: allSettings, cleanLabel: cleanLabel,
     invalidate: invalidate, setParam: setParam, setFit: setFit, copyParams: copyParams,
     pointWeight: pointWeight, fitPoints: fitPoints, phaseDefs:phaseDefs, problemFor: problemFor, jobFor: jobFor, globalJob: globalJob, sharedStartConflicts:sharedStartConflicts, resolveSharedStarts:resolveSharedStarts, fitNames: fitNames, calcFor: calcFor,
     estimateScales: estimateScales, applyResult: applyResult, fitStatus: fitStatus,
@@ -1731,7 +1744,7 @@ RV.history = (function () {
         return { calculations: copyBanks(d.calculations), id: d.id, dataKey:d.dataKey, color:d.color || null, name: d.name, tth: d.tth, y: d.y, sig: d.sig, weights: d.weights, step: d.step, inst: RV.state.instCopy(d.inst), phases: d.phases.slice(), apart: copy(d.apart), p: copy(d.p), fit: copy(d.fit), esd: copy(d.esd), stats: d.stats, ints: d.ints, mem: copy(d.mem), sim: d.sim || null };
       }),
       phases: S.phases.map(function (ph) {
-        return { key: ph.key, color: ph.color || null, name: ph.name, method: ph.method, sg: copy(ph.sg), ops: ph.ops, wyckoff: ph.wyckoff, profileType: ph.profileType, separatedProfile: ph.separatedProfile === true, broadening: RVCore.broadeningConfig(ph.broadening), poDir: ph.poDir.slice(),
+        return { key: ph.key, color: ph.color || null, name: ph.name, method: ph.method, sg: copy(ph.sg), ops: ph.ops, wyckoff: ph.wyckoff, axes: ph.axes.slice(), profileType: ph.profileType, separatedProfile: ph.separatedProfile === true, broadening: RVCore.broadeningConfig(ph.broadening), poDir: ph.poDir.slice(),
                  constraints:JSON.parse(JSON.stringify(ph.constraints || [])), restraints:RV.restraintsOf(ph.restraints), provenance:ph.provenance || null, atoms: ph.atoms.map(function (a) { return { label: a.label, type: a.type, site: a.site }; }), v: copy(ph.v), fit: copy(ph.fit) };
       }),
       disabledPhases:S.disabledPhases.slice(),parameterLinks:JSON.parse(JSON.stringify(S.parameterLinks)),fitHistory:RV.fitHistory?RV.fitHistory.undoSnapshot():null,
@@ -1745,7 +1758,7 @@ RV.history = (function () {
       return { calculations: copyBanks(r.calculations), id: r.id, dataKey:r.dataKey, color:r.color || null, name: r.name, tth: r.tth, y: r.y, sig: r.sig, weights: r.weights, step: r.step, inst: RV.state.instCopy(r.inst), phases: r.phases.slice(), apart: copy(r.apart) || {}, p: copy(r.p), fit: copy(r.fit), esd: copy(r.esd), stats: r.stats, mem: copy(r.mem), calc: null, ints: r.ints || null, sim: r.sim || null };
     });
     S.phases = st.phases.map(function (p) {
-      return { key: p.key, color: p.color || null, name: p.name, method: p.method, sg: copy(p.sg), ops: p.ops, wyckoff: p.wyckoff, profileType: p.profileType, separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening), poDir: p.poDir.slice(),
+      return { key: p.key, color: p.color || null, name: p.name, method: p.method, sg: copy(p.sg), ops: p.ops, wyckoff: p.wyckoff, axes: p.axes.slice(), profileType: p.profileType, separatedProfile: p.separatedProfile === true, broadening: RVCore.broadeningConfig(p.broadening), poDir: p.poDir.slice(),
                constraints:JSON.parse(JSON.stringify(p.constraints || [])), restraints:RV.restraintsOf(p.restraints), provenance:p.provenance || null, atoms: p.atoms.map(function (a) { return { label: a.label, type: a.type, site: a.site }; }), v: copy(p.v), fit: copy(p.fit) };
     });
     S.disabledPhases=st.disabledPhases || [];S.parameterLinks=st.parameterLinks || [];if(RV.fitHistory)RV.fitHistory.undoTo(st.fitHistory);
