@@ -350,6 +350,11 @@ test('the space-group test of a deleted phase is not shown, and comes back with 
   // Set in History brings the phase back too, also in the project saved without it
   const b = app(); await open(b, file); assert.doesNotMatch(text(b), /Space-group test/); b.history.restore(fit.id); assert.ok(b.St.phaseByKey(key)); assert.equal(text(b), before);
 });
+test('a report does not name the intensities of a deleted phase or dataset', async () => {
+  const a = await fitted('first', 'second'), { RV, St, S } = a, before = report(a); assert.match(before, /^## Structure solution\nintensities\t\d+ WPPF intensities of Synthetic .* in first,/);
+  RV.history.take('delete the phase'); St.removePhase(a.ph.key); assert.equal(report(a), ''); RV.history.undo(); a.use(0); assert.equal(report(a), before);
+  St.removeDatasets([S.datasets[0].id]); assert.equal(report(a), '');
+});
 test('the density map is saved when it is asked for, as 32-bit numbers in an entry of its own', async () => {
   const a = await fitted(), b = app(), wave = k => n => Float32Array.from({ length: n }, (_, i) => Math.sin(i * k)), same = (x, y) => assert.ok(Buffer.from(x.buffer).equals(Buffer.from(y.buffer)), 'the map is another one');
   const packed = async density => { const file = await a.RV.project.pack({ density }), zip = await a.c.JSZip.loadAsync(file); return { file, json: (await zip.file('project.json').async('string')).length, maps: Object.values(zip.files).filter(f => !f.dir && /^density\//.test(f.name)).map(f => f._data.uncompressedSize) }; };

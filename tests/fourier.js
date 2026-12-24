@@ -114,6 +114,31 @@
     check(St.phaseByKey(ph.key) && !there() && q('#sv-fo-density').hidden && !RV.solve.sourceDataset('fo'),'The map of the session before is shown in the opened project');
     record('the map stays through Set and goes when a project is opened');
 
+    // Convert, undo and Set can give the phase other axes or another origin: a peak of the map is then no place for an atom
+    S.phases.slice().forEach(p=>St.removePhase(p.key));St.setCalculation('rietveld');
+    const K=w.SGConvert,px=St.makePhase({name:'PbS',sg:St.resolveSG('P n m a'),cell:{a:8.48,b:5.40,c:6.96},atoms:[{label:'Pb1',type:'Pb',x:.19,y:.25,z:.17,B:.8,occ:1},{label:'S1',type:'S',x:.06,y:.25,z:.68,B:.8,occ:1}]}),key=px.key;St.addPhase(px);
+    const dx=St.insertDatasets([St.makeDataset({name:'PbS pattern',tth:Array.from({length:1800},(_,i)=>15+i*.05),y:Array(1800).fill(100),inst:{bkgN:1,lambda2:0,ratio:0,anomalousEnabled:false}})])[0];
+    St.selectIds([dx.id]);dx.p[key+'.scale']=.0004;dx.p.bkg0=10;dx.y=w.RVCore.evaluate(St.problemFor([dx]),0).ycalc;St.removeAtom(px,'S1');St.setCalculation('wppf');Object.keys(dx.fit).forEach(n=>dx.fit[n]=false);
+    const fitted=async()=>{await RV.cmd.fit();await frame();sv.phaseKey=key;sv.dsId=dx.id;RV.app.showTab('structure');await frame();const end=Date.now()+8000;while(q('[data-fo="run"]').disabled&&Date.now()<end)await wait(50);check(!q('[data-fo="run"]').disabled,'No intensities for a map: '+q('[data-fo="run"]').title);return RV.fitHistory.latest('wppf').id;};
+    // with Structure shown the intensities are prepared again after each change, and undo or Add atom wait for that
+    const idle=async()=>{let n=0;const end=Date.now()+15000;while(n<5 && Date.now()<end){n=S.busy?0:n+1;await wait(40);}check(n===5,'Still calculating');};
+    const now=()=>St.phaseByKey(key),vals=()=>St.byId(dx.id).p,why=()=>q('#sv-fo-old')||{hidden:true,textContent:''},convert=(sg,P,p)=>{const f=now(),cell=St.cellOf(f,vals()),norm=c=>w.normaliseCell(c,sg.system,sg.uniqueAxis),t=P?{P,p,cell:K.transformCell(cell,P)}:K.findTransforms(f.ops,sg.ops,cell,{normalise:norm})[0];
+      RV.history.take('convert');St.convertPhase(f,sg,K.convertStructure(f.atoms.map(a=>Object.assign({label:a.label,type:a.type,occ:1,B:.8},Object.fromEntries(['x','y','z'].map(c=>[c,f.v[key+'.'+a.label+'.'+c]])))),f.ops,sg.ops,cell,t.P,t.p,{tol:.1,cell:norm(t.cell)}),t.P,t.p);};
+    const add=()=>Array.from(w.document.querySelectorAll('[data-fo-add]')),can=()=>add().length>0 && add().every(b=>!b.disabled) && why().hidden,cannot=reason=>add().length>0 && add().every(b=>b.disabled && reason.test(b.title)) && !why().hidden && reason.test(why().textContent);
+    const inPnma=await fitted();convert(St.resolveSG('P b n m'));await idle();check(now().sg.symbol.replace(/ /g,'')==='Pbnm','Not converted: '+now().sg.symbol);await fitted();
+    RV.fourier.state.opts.type='diff';RV.fourier.state.opts.dmin='';RV.fourier.run();await idle();check(can(),'A peak of a new map cannot be added: '+why().textContent);
+    q('[data-key="fo-negative"]').click();await frame();
+    RV.fitHistory.restore(inPnma);await idle();check(now().sg.symbol.replace(/ /g,'')==='Pnma' && cannot(/This map is in Pbnm and PbS is in Pnma now/),'Set brought another setting back, and the peaks can be added: '+why().textContent);
+    check(q('[data-key="fo-negative"]').checked && RV.fourier.state.opts.negative && /\(negative\)/.test(q('#sv-fo-note').textContent),'Holes is not ticked although the map shows them');
+    const count=now().atoms.length;add()[0].disabled=false;add()[0].click();await idle();check(now().atoms.length===count && !q('#dlg').open && cannot(/Pbnm/),'A peak of another setting was offered as an atom');
+    RV.cmd.undo();await idle();check(now().sg.symbol.replace(/ /g,'')==='Pbnm' && can(),'The peaks cannot be added after the undo: '+why().textContent);
+    convert(St.resolveSG('P b n m'),[1,0,0,0,1,0,0,0,1],[.5,0,0]);await idle();check(now().sg.symbol.replace(/ /g,'')==='Pbnm' && cannot(/atoms of PbS are no longer where they were/),'The origin was moved in the same group, and the peaks can be added: '+why().textContent);
+    RV.cmd.undo();await idle();check(can(),'The peaks cannot be added after the origin is back: '+why().textContent);
+    ['a','b','c'].forEach(c=>{vals()[key+'.'+c]*=1.05;});RV.bus.emit('params',{});await idle();check(cannot(/cell of PbS is no longer/),'The cell is another, and the peaks can be added');['a','b','c'].forEach(c=>{vals()[key+'.'+c]/=1.05;});
+    vals()[key+'.Pb1.x']+=.01;RV.bus.emit('params',{});await idle();check(can(),'A small shift, as in a refinement, disables the peaks');
+    const prompt=RV.ui.prompt;RV.ui.prompt=async(t,f)=>Object.assign(Object.fromEntries(f.map(x=>[x.key,x.value])),{type:'S'});add()[0].click();{const end=Date.now()+5000;while(now().atoms.length===count && Date.now()<end)await wait(20);}await frame();RV.ui.prompt=prompt;check(now().atoms.length===count+1,'The peak was not added: '+q('#status-msg').textContent);check(can(),'After one peak the others cannot be added: '+why().textContent);
+    record('the peaks of a map in other axes or with another origin cannot be added, with the reason; the Holes box stays in step with the map');
+
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:String(e && e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

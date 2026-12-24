@@ -2,6 +2,15 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 5.0.1 - 24 December 2026
+
+Three corrections. The project format is the same.
+
+1. **Add atom… from an older Fourier map.** The map stays when Set in History, Ctrl+Z, Convert or a change of the space group gives the phase other axes or another origin. **Add atom…** then put the peak at the wrong place in the phase, without a warning. Since 4.0.2 this could also happen after Set; the other cases are older. The button is now disabled, with the reason above the peak list, when the phase no longer has the space group, the cell (within 3 %) or the atom positions (within 0.3 Å) of the map. Atoms moved by a refinement normally stay within these limits. The line under the map also names its space group.
+2. **Holes (negative).** The box was drawn without its tick when the Structure panel was drawn again, for example after Set, while the map still showed the negative. It now agrees with the map.
+3. **Report after a phase is deleted.** The report could still have a Structure solution part that named the WPPF intensities of a deleted phase or dataset. It no longer does.
+4. **Validation.** The page `fourier` checks points 1 and 2, and the Node suite `structure-runs` checks point 3. Both fail on 5.0.0.
+
 ## 5.0.0 - 24 December 2026
 
 Code for older versions, and code that nothing used, is removed. Projects of version 4 open as before: the project format is still 6. The release is MAJOR only because of point 1.

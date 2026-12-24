@@ -199,7 +199,7 @@ test('Fourier UI refuses enabled anomalous corrections instead of silently dropp
   a.context.RV.solve={state:{phaseKey:ph.key,dsId:ds.id,ints:I}};
   a.context.FourierMap=require('../js/fourier_map.js');
   a.context.RV.ui.able=()=>{};a.context.RV.ui.parseNum=Number;
-  let reason='';a.context.document.querySelector=()=>({set textContent(v){reason=v;},classList:{toggle(){}}});
+  let reason='';a.context.document.querySelector=q=>q==='#sv-fo-status'?{set textContent(v){reason=v;},classList:{toggle(){}}}:null;
   vm.runInContext(read('js/rietveld/rv_fourier.js'),a.context);
   a.context.RV.fourier.run();assert.match(reason,/do not support anomalous scattering/);assert.equal(a.context.RV.fourier.state.result,null);
   ds.inst.anomalousEnabled=false;

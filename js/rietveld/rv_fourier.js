@@ -37,7 +37,7 @@ RV.fourier = (function(){
       '<p class="hint" id="sv-fo-none">Compute a Fourier map to see it here.</p>'+
       '<section class="cf-density" id="sv-fo-density" hidden>'+
         '<div class="buttons"><label>Isosurface / σ <input class="num" id="sv-fo-level" data-key="fo-level" type="number" min="0.2" max="20" step="0.2" value="'+esc(String(o.level))+'" aria-label="Isosurface in sigma"></label>'+
-          '<label class="chk" id="sv-fo-neg-l"><input type="checkbox" data-key="fo-negative"> Holes (negative)</label>'+
+          '<label class="chk" id="sv-fo-neg-l"><input type="checkbox" data-key="fo-negative"'+(o.negative?' checked':'')+'> Holes (negative)</label>'+
           '<label class="chk"><input type="checkbox" data-key="fo-cell"'+(o.cell?' checked':'')+'> Unit cell</label>'+
           '<label class="chk"><input type="checkbox" data-key="fo-atoms"'+(o.atoms?' checked':'')+'> Atoms</label>'+
           '<button type="button" data-fo="reset" hidden>Reset view</button><button type="button" data-fo="png">Save PNG</button><button type="button" data-fo="save">Save map</button></div>'+
@@ -71,7 +71,28 @@ RV.fourier = (function(){
     var old=RV.solve&&RV.solve.staleNote?RV.solve.staleNote():'';if(old)return old;
     return '';
   }
-  function sync(){var b=$('[data-fo="run"]');if(b)ui.able(b,blocker());}
+  /* Why a peak of the map cannot be added to the phase, or '' when it can. The map has the axes and the origin that the
+     phase had then. Convert, an undo or Set in History can give it others, also in the same space group, so the cell and
+     the atoms of the map must still be those of the phase: a refinement changes them by less than 3 % and 0.3 Å. */
+  function outdated(R){
+    var ph=St.phaseByKey(R.phaseKey),ds=St.byId(R.dsId),again=' Compute the map again.';if(!ph)return 'The phase of this map is gone.';
+    if(ph.sg.hall!==R.sg.hall)return 'This map is in '+R.sg.symbol+' and '+ph.name+' is in '+ph.sg.symbol+' now.'+again;
+    var v=!R.model&&ds&&St.hasPhase(ds,ph)?ds.p:ph.v,cell=St.cellOf(ph,v),G=metricTensor(R.cell),kept=0;
+    if(!cell||['a','b','c'].some(function(k){return !(Math.abs(cell[k]/R.cell[k]-1)<0.03);})||['alpha','beta','gamma'].some(function(k){return !(Math.abs(cell[k]-R.cell[k])<3);}))return 'The cell of '+ph.name+' is no longer that of this map.'+again;
+    var moved=R.atoms.some(function(a){
+      var at=ph.atoms.filter(function(x){return x.label===a.label;})[0];if(!at)return false;
+      var p=RVCore.sitePosition(at.site,['x','y','z'].map(function(c){return v[ph.key+'.'+at.label+'.'+c];}));kept++;
+      return !FM.orbit(R.ops,a.pos).some(function(q){return fracDistance(G,p[0]-q[0],p[1]-q[1],p[2]-q[2])<0.3;});
+    });
+    return moved||!kept?'The atoms of '+ph.name+' are no longer where they were in this map.'+again:'';
+  }
+  // the state of the button of the form, and of the Add atom buttons of the peak list
+  function sync(){
+    var b=$('[data-fo="run"]'),add=document.querySelectorAll('[data-fo-add]'),R=add.length?current():null,old=R?outdated(R):'',note=$('#sv-fo-old');
+    if(b)ui.able(b,blocker());
+    Array.prototype.forEach.call(add,function(e){ui.able(e,old);});
+    if(note){note.textContent=old;note.hidden=!old;}
+  }
   function run(){
     if(S.busy){sync();return;}
     var why=blocker();
@@ -83,7 +104,7 @@ RV.fourier = (function(){
     try{
       res=FM.build({cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),radiation:I.radiation||'xray',formFactor:RVCore.formFactor,refl:I.refl,type:o.type,dmin:dmin,oversample:o.fine?2:1,minSigma:o.minSigma});
     }catch(e){status(e.message,true);return;}
-    FO.result={res:res,phaseKey:ph.key,phaseName:ph.name,dsName:ds.name,dsId:ds.id,type:o.type,radiation:I.radiation||'xray',cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),from:v===ds.p?ds.name:'starting model',neg:null};
+    FO.result={res:res,phaseKey:ph.key,phaseName:ph.name,dsName:ds.name,dsId:ds.id,type:o.type,radiation:I.radiation||'xray',sg:I.sg,cell:I.cell,ops:I.ops,atoms:atomsOf(ph,v),model:v!==ds.p,from:v===ds.p?ds.name:'starting model',neg:null};
     status('Map computed: '+res.N+'³ points, '+res.nRefl+' reflections to '+res.dmin.toFixed(2)+' Å ('+res.nObs+' with observed intensity).'+(res.notes.length?' '+res.notes.join(' '):''));
     render();
     if(RV.layout&&RV.layout.structureKind()!=='fo')RV.layout.structureResult('fo');else show();
@@ -97,16 +118,16 @@ RV.fourier = (function(){
     var rows=res.peaks.map(function(p,i){
       return '<tr><td>'+(p.sign>0?'+':'−')+'</td><td class="n">'+[p.x,p.y,p.z].map(function(x){return x.toFixed(4);}).join('</td><td class="n">')+'</td><td class="n">'+Math.abs(p.sigmas).toFixed(1)+'</td><td class="n">'+p.height.toFixed(2)+'</td><td>'+esc(p.atom||'')+'</td><td class="n">'+p.distance.toFixed(2)+'</td><td class="n">'+p.copies+'</td><td>'+(p.sign>0?'<button type="button" class="mini" data-fo-add="'+i+'">Add atom…</button>':'')+'</td></tr>';
     }).join('');
-    return '<p class="buttons"><button type="button" data-fo="peaks">Save peaks</button></p><div class="table-wrap"><table class="grid compact"><thead><tr><th></th><th>x</th><th>y</th><th>z</th><th>σ</th><th>Height ('+unit(R)+')</th><th>Nearest atom</th><th>d (Å)</th><th>Copies</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    return '<p class="buttons"><button type="button" data-fo="peaks">Save peaks</button></p><p class="sv-warn" id="sv-fo-old" hidden></p><div class="table-wrap"><table class="grid compact"><thead><tr><th></th><th>x</th><th>y</th><th>z</th><th>σ</th><th>Height ('+unit(R)+')</th><th>Nearest atom</th><th>d (Å)</th><th>Copies</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
       '<p class="hint">Peaks of the '+esc(typeLabel(R.type))+' map above '+R.res.minSigma+' σ, one per set of symmetry-equivalent positions (Copies: how many were found). Heights are approximate: the observed amplitudes are put on the scale of Fc by one factor. A positive peak of a difference map far from every atom (≳ 1 Å) is a candidate atom: Add atom… puts it into the phase with the scatterer you name, on its special position if it is on one. Negative peaks mark atoms that are too heavy, misplaced or have too large an occupancy.</p>';
   }
   function render(){
     var R=rendered=current(),none=$('#sv-fo-none'),host=$('#sv-fo-density'),peaks=$('#sv-fo-peaks'),sum=$('#sv-fo-sum'),n=$('#sv-fo-peaks-n');
     if(!none&&!peaks)return;
+    if(peaks)peaks.innerHTML=R?peaksHTML(R):'<p class="hint">No map yet.</p>';
     sync();
-    if(!R){if(none)none.hidden=false;if(host)host.hidden=true;if(peaks)peaks.innerHTML='<p class="hint">No map yet.</p>';if(sum)sum.textContent='';if(n)n.textContent='';return;}
+    if(!R){if(none)none.hidden=false;if(host)host.hidden=true;if(sum)sum.textContent='';if(n)n.textContent='';return;}
     if(none)none.hidden=true;if(host)host.hidden=false;
-    if(peaks)peaks.innerHTML=peaksHTML(R);
     if(sum)sum.textContent=typeLabel(R.type)+', '+R.res.peaks.length+(R.res.peaks.length===1?' peak':' peaks');
     if(n)n.textContent=R.res.peaks.length?R.res.peaks.length+' above '+R.res.minSigma+' σ':'';
     var neg=$('#sv-fo-neg-l');if(neg)neg.hidden=R.type!=='diff';
@@ -131,7 +152,7 @@ RV.fourier = (function(){
     try{
       if(!Density3D.init(canvas))throw new Error('The density canvas is unavailable.');
       var info=Density3D.show({map:mapOf(R),gridSize:R.res.N,cell:R.cell,sigmaLevel:FO.opts.level,stride:1,showCell:FO.opts.cell,showSites:FO.opts.atoms,sites:sites(R)});
-      if(note)note.textContent=R.phaseName+' in '+R.dsName+' · '+typeLabel(R.type)+(FO.opts.negative&&R.type==='diff'?' (negative)':'')+' · atoms from '+R.from+' · '+R.res.N+'³ points · '+(info?info.triangles+' triangles':'')+' · σ = '+R.res.sigma.toFixed(3)+' '+unit(R)+'. Drag to rotate, wheel to zoom.';
+      if(note)note.textContent=R.phaseName+' ('+R.sg.symbol+') in '+R.dsName+' · '+typeLabel(R.type)+(FO.opts.negative&&R.type==='diff'?' (negative)':'')+' · atoms from '+R.from+' · '+R.res.N+'³ points · '+(info?info.triangles+' triangles':'')+' · σ = '+R.res.sigma.toFixed(3)+' '+unit(R)+'. Drag to rotate, wheel to zoom.';
     }catch(e){if(note)note.textContent='Map display: '+e.message;}
   }
   function saveMap(){
@@ -147,6 +168,7 @@ RV.fourier = (function(){
   async function addAtom(i){
     var R=current(),p=R&&R.res.peaks[i],ph=R&&St.phaseByKey(R.phaseKey);
     if(!p||!ph||S.busy)return;
+    var old=outdated(R);if(old){ui.toast(old,'warn');sync();return;}
     var used=new Set(ph.atoms.map(function(a){return a.label;})),k=ph.atoms.length+1;while(used.has('X'+k))k++;
     var v=await ui.prompt('Add the peak to '+ph.name,[
       {key:'label',label:'Label',type:'text',value:'X'+k},{key:'type',label:'Scatterer',type:'text',value:'O',list:'scat-list',hint:'Element or ion of the scattering table: the peak cannot say which.'},

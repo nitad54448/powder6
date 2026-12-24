@@ -1700,7 +1700,7 @@ RV.solve = (function () {
       var found = structureOf('wy');
       if (found) sites(found);
     }
-    if (SV.ints && !L.length) from(SV.ints);
+    if (SV.ints && !L.length && St.phaseByKey(SV.ints.phaseKey) && St.byId(SV.ints.dsId)) from(SV.ints);
     if (!L.length) return { lines: [], image: null };
     L.unshift('## Structure solution');
     // The structure plot as it is on screen, on the background of the plots (its canvas is transparent). A picture goes
