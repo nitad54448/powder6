@@ -776,7 +776,7 @@ test('opening a project clears every restore point and reads the project as save
   H.take('an edit before'); H.take('another edit');
   const project = JSON.parse(a.state.projectJSON([]));
   project.settings.weight = 'unit'; project.settings.bkgN = 2; project.settings.nAnchors = 4; project.settings.inst.lambda1 = 2;
-  await a.context.RV.cmd.openProject(JSON.stringify(project));
+  await a.context.RV.cmd.openProject(project);
   assert.equal(a.context.RV.project.hasUnsavedChanges(),false,'An opened project should not warn on leaving');
   assert.equal(a.S.settings.weight, 'unit');
   assert.equal(H.count(), 0, 'restore points of the previous session survived');
@@ -1525,11 +1525,10 @@ test('projects replace acquisition, method settings and defaults without inherit
 
 test('a saved project keeps the matrix of each WPPF extraction in its own entry, not in project.json', async () => {
   const a = model(), I = extraction(a), other = extraction(a, 's2');
-  a.context.RV.solve = { archiveFingerprint: () => '', archive: (density, name) => ({ ints: name(I), cf: { I: name(other) }, wy: { I: name(I) } }) };
+  a.context.RV.solve = { archiveFingerprint: () => '', archive: name => ({ ints: name(I), cf: { I: name(other) }, wy: { I: name(I) } }) };
   const packed = await a.context.RV.project.pack();
   const zip = await a.context.JSZip.loadAsync(packed);
   const doc = JSON.parse(await zip.file('project.json').async('string'));
-  assert.equal(doc.version, 5);
   assert.deepEqual(Object.keys(doc.extractions), ['x1', 'x2']);
   assert.deepEqual(doc.extractions.x1.pre, { n: 2, available: 2, s2: 1.25, Q: { path: 'extractions/x1/Q.f64', length: 4 }, index: { path: 'extractions/x1/index.i32', length: 2 } });
   assert.equal(zip.file('extractions/x1/Q.f64')._data.uncompressedSize, 32);

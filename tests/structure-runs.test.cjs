@@ -63,10 +63,11 @@ async function fitted(...names) {
 }
 
 // A charge-flipping run: start(a) presses the button and returns its worker, map(w, R) ends a start with a map of that R,
-// placed(w, sites) answers the building of the sites.
+// placed(w, sites) answers the building of the sites. grid(n) gives the n values of a map; without it the map of a start
+// is empty and the sites come without one.
 function start(a, starts = 1) { a.sv.opts.cf.trials = starts; const n = a.workers.length; a.press('cf-run'); assert.equal(a.workers.length, n + 1, last(a.toasts)?.message); return last(a.workers); }
-function map(w, R) { const job = last(w.jobs), N = job.gridSize; w.answer('cf-result', { results: { bestR: R, bestIter: 3, rHistory: [.6, .5, R], gridSize: N, cell: job.cell, symLambda: job.symLambda, weakFraction: job.weakFraction, backend: 'cpu', map: new Float32Array(N ** 3) } }); }
-function placed(w, sites = [[.1, .2, .3]]) { assert.equal(last(w.jobs).type, 'build-structure'); w.answer('cf-structure', { results: { sites: sites.map(([x, y, z], i) => ({ rank: i + 1, x, y, z, height: 10 - i, relative: 1 - i / 10, charge: 10 - i, chargeRel: 1 - i / 10 })), symmetryCorrelation: .98, hand: 1, rawPeakCount: sites.length } }); }
+function map(w, R, grid = n => new Float32Array(n)) { const job = last(w.jobs), N = job.gridSize; w.answer('cf-result', { results: { bestR: R, bestIter: 3, rHistory: [.6, .5, R], gridSize: N, cell: job.cell, symLambda: job.symLambda, weakFraction: job.weakFraction, backend: 'cpu', map: grid(N ** 3) } }); }
+function placed(w, sites = [[.1, .2, .3]], grid) { assert.equal(last(w.jobs).type, 'build-structure'); w.answer('cf-structure', { results: { ...(grid && { map: grid(last(w.jobs).gridSize ** 3) }), sites: sites.map(([x, y, z], i) => ({ rank: i + 1, x, y, z, height: 10 - i, relative: 1 - i / 10, charge: 10 - i, chargeRel: 1 - i / 10 })), symmetryCorrelation: .98, hand: 1, rawPeakCount: sites.length } }); }
 function flip(a, R, sites) { const w = start(a); map(w, R); placed(w, sites); return last(a.history.list('wppf', 'cf')); }
 // A Wyckoff search that ends with one solution per value of Z.
 function search(a, ...Zs) {
@@ -74,6 +75,8 @@ function search(a, ...Zs) {
   w.answer('wy-structure', { results: { stopped: false, zStopped: { skipped: [], cut: [] }, solutions: Zs.map(z => ({ z, assignment: 'SI 1a', refinement: { R: z / 100 }, stopped: false, screenedOnly: false, sites: [{ element: 'SI', wyckoff: '1a', multiplicity: 1, x: z / 10, y: .2, z: .3 }] })) } });
   return last(a.history.list('wppf', 'wy'));
 }
+// A space-group test of the intensities of a, as RV.solve records it.
+function tested(a) { const I = a.sv.ints, group = { number: 1, symbol: 'P 1', hall: 'P 1', recs: [] }; a.sv.sgt = { n: 9, laue: '-1', fitRec: group, rows: [{ recs: [group], m: 0, untested: 0, p: .9 }], phaseKey: I.phaseKey, phaseName: I.phaseName, sgSymbol: 'P1', dsId: I.dsId, dsName: I.dsName, stamp: I.stamp }; }
 // Opens a packed project, as reading its file does.
 async function open(a, file) { await a.RV.cmd.openProject(await a.RV.project.unpack(vm.runInContext('Uint8Array', a.c).from(file))); assert.match(last(a.toasts).message, /^Opened a project/); }
 const statusOf = (a, r) => /^Status\t(.*)$/m.exec(a.history.runReport(r))[1], noteOf = (a, r) => /^Note\t(.*)$/m.exec(a.history.runReport(r))[1];
@@ -243,6 +246,14 @@ test('the dataset chosen in Structure is chosen again when the project is opened
   c.St.addPhase(other, [second]); c.St.selectIds([first]); c.sv.phaseKey = other.key; c.solve.hklWhy(); assert.equal(c.sv.dsId, second);
   await open(b, await c.RV.project.pack()); assert.equal(b.sv.dsId, second, 'the dataset of the phase shown is not opened with it');
   b.St.removePhase(other.key); assert.equal(b.S.phases.length, 1); b.solve.hklWhy(); assert.equal(b.sv.dsId, first, 'it stayed when one phase was left');
+  // the choice itself is saved: here the chosen dataset is also the first selected one
+  const d = await fitted('first', 'second'); d.St.selectIds([d.S.datasets[0].id]); choose(d, 0); await open(b, await d.RV.project.pack()); b.solve.hklWhy();
+  b.St.selectIds([b.S.datasets[1].id]); b.solve.hklWhy(); assert.equal(b.sv.dsId, b.S.datasets[0].id, 'a choice of the first selected dataset was opened as a default');
+  // while its dataset is gone the choice is not used, and an undo that brings the dataset back brings back the choice
+  const [kept, gone] = Array.from(d.S.datasets, x => x.id); choose(d, 1); d.St.selectIds([kept]); d.RV.history.take('delete the dataset'); d.St.removeDatasets([gone]); d.solve.hklWhy(); assert.equal(d.sv.dsId, kept);
+  d.RV.history.undo(); d.solve.hklWhy(); assert.equal(d.sv.dsId, gone, 'the choice did not come back with its dataset'); choose(d, 0);
+  // and the number of a chosen dataset that is gone is not given to another one
+  const e = app(); const doc = JSON.parse(d.St.projectJSON([])); doc.solutionState = { chosenDs: 41 }; assert.equal(e.St.prepareProject(doc).numbers().dataset, 41);
 });
 test('the current fit of a method is null once it was undone, also when it was kept', async () => {
   const a = await fitted(), { RV, history } = a, r = last(history.list('wppf', 'fit'));
@@ -305,7 +316,7 @@ test('every table of the report is a block of its own, as the PDF sets them in c
   search(a, 1); a.sv.opts.z = '2'; a.sv.opts.cf.adaptive = true; const w = start(a, 6); for (let i = 0; i < 6; i++) map(w, .2 + i / 100);
   while (last(w.jobs).type === 'compare-cf-maps') w.answer('cf-comparison', { results: { correlation: .95 } });
   placed(w, [[.1, .2, .3], [.4, .5, .6]]);
-  const I = a.sv.ints, group = { number: 1, symbol: 'P 1', hall: 'P 1', recs: [] }; a.sv.sgt = { n: 9, laue: '-1', fitRec: group, rows: [{ recs: [group], m: 0, untested: 0, p: .9 }], phaseName: I.phaseName, sgSymbol: 'P1', dsName: I.dsName, stamp: I.stamp };
+  tested(a);
   const texts = { cf: report(a, 'cf'), wy: report(a, 'wy'), sgt: report(a, 'sgt') };
   for (const [kind, text] of Object.entries(texts)) { const t = tables(text); assert.ok(t.length >= 2, kind + ': ' + text); assert.ok(t.every(rows => new Set(rows).size === 1), kind + ' has rows of different lengths in one table: ' + JSON.stringify(t) + '\n' + text); }
   assert.equal(tables(texts.cf).filter(t => t[0] === 7).map(t => t.length).join(), '7,3', texts.cf); assert.match(texts.cf, /\t0\.2000\t1\.000$/m);
@@ -323,8 +334,41 @@ test('the dataset of a structure result is known without a run in History, and f
   assert.equal(solve.sourceDataset('cf'), null); choose(a, 1); const r = flip(a, .1); assert.equal(of('cf'), 'second');
   await history.remove(r.id); assert.equal(solve.sourceRun('cf'), null); assert.equal(of('cf'), 'second');
   start(a, 2); solve.stop(); assert.ok(a.sv.cf.error); assert.equal(of('cf'), 'second');
-  a.sv.sgt = { dsId: S.datasets[0].id }; assert.equal(of('sgt'), 'first'); assert.equal(solve.sourceDataset('fo'), null);
+  a.use(0); tested(a); assert.equal(of('sgt'), 'first'); assert.equal(solve.sourceDataset('fo'), null);
   St.removeDatasets([S.datasets[1].id]); assert.equal(solve.sourceDataset('cf'), null);
+});
+test('the space-group test of a deleted phase is not shown, and comes back with its phase', async () => {
+  const a = await fitted(), { RV, St, S, solve, history } = a, key = a.ph.key, fit = last(history.list('wppf', 'fit')), text = b => report(b, 'sgt');
+  tested(a); const before = text(a); assert.match(before, /### Space-group test .*\nintensities\tof Synthetic /);
+  RV.project.markSaved(); RV.history.take('delete the phase'); St.removePhase(key); assert.doesNotMatch(text(a), /Space-group test/); assert.equal(solve.sourceDataset('sgt'), null);
+  // it is not the test of a phase made after it
+  St.addPhase(St.makePhase({ name: 'Synthetic', sg: St.resolveSG(1), cell: { a: 5, b: 6, c: 7, alpha: 90, beta: 95, gamma: 90 }, atoms: [] })); assert.notEqual(S.phases[0].key, key); assert.doesNotMatch(text(a), /Space-group test/);
+  const file = await RV.project.pack(); RV.history.undo(); assert.equal(text(a), before); assert.equal(solve.sourceDataset('sgt').name, 'pattern'); assert.equal(unsaved(a), false);
+  // Set in History brings the phase back too, also in the project saved without it
+  const b = app(); await open(b, file); assert.doesNotMatch(text(b), /Space-group test/); b.history.restore(fit.id); assert.ok(b.St.phaseByKey(key)); assert.equal(text(b), before);
+});
+test('the density map is saved when it is asked for, as 32-bit numbers in an entry of its own', async () => {
+  const a = await fitted(), b = app(), wave = k => n => Float32Array.from({ length: n }, (_, i) => Math.sin(i * k)), same = (x, y) => assert.ok(Buffer.from(x.buffer).equals(Buffer.from(y.buffer)), 'the map is another one');
+  const packed = async density => { const file = await a.RV.project.pack({ density }), zip = await a.c.JSZip.loadAsync(file); return { file, json: (await zip.file('project.json').async('string')).length, maps: Object.values(zip.files).filter(f => !f.dir && /^density\//.test(f.name)).map(f => f._data.uncompressedSize) }; };
+  let w = start(a); map(w, .1, wave(.1)); placed(w, undefined, wave(.2)); const N = a.sv.cf.best.gridSize, without = await packed(false);
+  assert.deepEqual(without.maps, []); await open(b, without.file); assert.equal(b.solve.cfDensityData(), null); assert.equal(b.sv.cf.sites.length, 1);
+  // the one that is shown: on the origin of the space group
+  const saved = await packed(true); assert.deepEqual(saved.maps, [4 * N ** 3]); assert.ok(saved.json < without.json + 200, 'the map is in project.json too');
+  await open(b, saved.file); let shown = b.solve.cfDensityData(); assert.equal(shown.aligned, true); assert.equal(shown.gridSize, N); same(shown.map, wave(.2)(N ** 3)); assert.equal(b.sv.cf.best.map, undefined); assert.equal(unsaved(b), false);
+  // or as the search left it, when no sites were found; it goes on from project to project
+  w = start(a); map(w, .2, wave(.3)); a.solve.stop(); assert.equal(a.sv.cf.structure, null); await open(b, (await packed(true)).file);
+  const c = app(); await open(c, await b.RV.project.pack({ density: true })); shown = c.solve.cfDensityData(); assert.equal(shown.aligned, false); same(shown.map, wave(.3)(N ** 3));
+});
+test('lower History limits leave the run of the live solution, also after an undo and in an opened project', async () => {
+  const a = await fitted(), { RV, St, S, solve, history } = a, runs = (b, kind) => Array.from(b.history.list('wppf', kind), r => r.id), limits = (count, MB) => { St.setSetting('historyCount', count); St.setSetting('historyMB', MB); history.prune(); };
+  const [A, B, C, D] = [.1, .2, .3, .4].map(R => flip(a, R).id);
+  history.restore(B); limits(1, 100); assert.deepEqual(runs(a, 'cf'), [B, D], 'the live solution and the last run stay'); assert.equal(solve.sourceRun('cf').id, B);
+  const b = app(); await open(b, await RV.project.pack()); assert.deepEqual(runs(b, 'cf'), [B, D]); assert.equal(b.solve.sourceRun('cf').id, B);
+  // in size too
+  limits(20, 100); const E = flip(a, .5).id; assert.deepEqual(runs(a, 'cf'), [B, D, E]); history.restore(D); for (const id of [B, D, E]) history.find(id).bytes = 400000; limits(20, 1); assert.deepEqual(runs(a, 'cf'), [D, E]);
+  // the undo of Set brings back the run that is live then, and the limits apply to the others
+  limits(20, 100); const F = flip(a, .6).id; history.restore(E); history.restore(D); limits(1, 100); assert.deepEqual(runs(a, 'cf'), [D, F]);
+  RV.history.undo(); assert.equal(solve.sourceRun('cf')?.id, E); assert.deepEqual(runs(a, 'cf'), [E, F]);
 });
 test('a project with an extraction of no determined intensity is opened again', async () => {
   const a = await fitted(), b = app(), I = a.sv.ints;
@@ -334,14 +378,14 @@ test('a project with an extraction of no determined intensity is opened again', 
 test('a run or a solution with a value of another type is refused when its project is read', async () => {
   const a = await fitted(), { solve, history } = a; a.sv.opts.formula = 'Si'; flip(a, .1); a.use(0); search(a, 1);
   const saved = plain(history.exportData(false)), at = Object.fromEntries(saved.records.map((r, i) => [r.kind, i]));
-  history.validate(plain(saved)); solve.checkArchive(plain(solve.archive(false)));
+  history.validate(plain(saved)); solve.checkArchive(plain(solve.archive()));
   const wrong = {
     cf: [v => { v.Z = '2'; }, v => { v.sites[0].x = '0.1'; }, v => { v.sites[0].z = null; }, v => { v.I.stamp = {}; }, v => { v.I.dsName = 5; }, v => { v.I.cell.a = '4'; }, v => { delete v.I.cell.gamma; }, v => { v.unplaced = [{}]; }, v => { v.err = {}; }, v => { v.formula = ['Si']; }],
     wy: [v => { v.sols[0].z = '4'; }, v => { v.sols[0].sites[0].y = 'a'; }, v => { v.log = [{}]; }, v => { v.formula = {}; }]
   };
   for (const kind of ['cf', 'wy']) for (const change of wrong[kind]) {
     const doc = plain(saved); change(doc.records[at[kind]].solution); assert.throws(() => history.validate(doc), /Invalid calculation checkpoint run-\d+/, kind + ' in History: ' + change);
-    const value = plain(solve.archive(false)); change(value[kind]); assert.throws(() => solve.checkArchive(value), /cannot be read/, kind + ' on screen: ' + change);
+    const value = plain(solve.archive()); change(value[kind]); assert.throws(() => solve.checkArchive(value), /cannot be read/, kind + ' on screen: ' + change);
   }
   for (const change of [r => { r.options.disabledPhases = [1]; }, r => { r.options.parameterLinks = [{}]; }, r => { r.options.limits = { bkg0: 5 }; }, r => { r.options.refinement.algorithm = 'x'; }]) {
     const doc = plain(saved); change(doc.records[at.fit]); assert.throws(() => history.validate(doc), /Invalid calculation checkpoint/, String(change));

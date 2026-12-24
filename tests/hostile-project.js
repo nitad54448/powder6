@@ -56,12 +56,12 @@
     S.parameterLinks=[{id:'link-1',source:{datasetId:ds.id,name:'bkg0'},target:{datasetId:other.id,name:'bkg0'},factor:1,offset:0}];
     const kinds=RV.fitHistory.exportData(true).records.map(r=>r.kind).join(' ');
     check(kinds==='fit fit cf wy' && !RV.solve.state.sgt.error,'The project to alter is not complete: '+kinds+' / '+(RV.solve.state.sgt.error || ''));
-    const packed=await RV.project.pack();
+    const packed=await RV.project.pack(),mapped=await RV.project.pack({density:true});
 
     // ---- the file with some of its values altered, opened as a file is, and every place that shows it
-    async function open(alter){
-      const zip=await w.JSZip.loadAsync(packed),doc=JSON.parse(await zip.file('project.json').async('string'));
-      zip.file('project.json',alter(doc));
+    async function open(alter,file,entries){
+      const zip=await w.JSZip.loadAsync(file || packed),doc=JSON.parse(await zip.file('project.json').async('string'));
+      zip.file('project.json',alter(doc));if(entries)await entries(zip);
       const opened=RV.cmd.openProject(await RV.project.unpack(await zip.generateAsync({type:'arraybuffer'})));
       await until(()=>q('#dlg').open,'the question');q('#dlg .btns .primary').click();await opened;await frame();
     }
@@ -126,7 +126,13 @@
     w.HTMLAnchorElement.prototype.click=link;
     record('a run of History that cannot be read says so, and the others are shown');
 
-    // 4. the second barrier: the page runs its own script files only
+    // 4. a density map whose values are not numbers
+    await open(doc=>JSON.stringify(doc),mapped,async zip=>{const f=Object.values(zip.files).find(f=>!f.dir && /^density\//.test(f.name)),n=(await f.async('uint8array')).length/4;zip.file(f.name,new w.Uint8Array(w.Float32Array.from({length:n},(_,i)=>[NaN,Infinity,-Infinity][i%3]).buffer));});
+    RV.layout.structureResult('cf');await unfold();const note=q('#sv-density-note').textContent;
+    check(!q('#sv-cf-density').hidden && / voxels · \d+ triangles/.test(note) && q('#sv-cf-sites table'),'A density map without numbers: '+note);
+    record('a density map whose values are not numbers does not disturb the page',{note:note.slice(0,120)});
+
+    // 5. the second barrier: the page runs its own script files only
     const stopped=new Promise(r=>w.document.addEventListener('securitypolicyviolation',e=>r(e.violatedDirective),{once:true})),host=w.document.createElement('div');
     w.document.body.append(host);host.innerHTML='<img src="missing.png" onerror="window.ran=true">';
     const directive=await Promise.race([stopped,wait(5000)]);

@@ -114,8 +114,8 @@
     const datasetHelp=w.document.querySelector('#dataset-info-help');datasetHelp.dispatchEvent(new w.Event('pointerover',{bubbles:true}));await wait(50);
     check(w.document.querySelector('#help-pop').textContent.includes('0.71073'),'Dataset inspector tooltip shows old wavelength');
     record('Opening a project replaces instrument, fit/search options, defaults and extraction caches');
-    const bare=JSON.parse(St.projectJSON([]));delete bare.fitmode;   // the document alone holds no structure solution options
-    await RV.cmd.readFiles([{name:'bare.json',arrayBuffer:async()=>new w.TextEncoder().encode(JSON.stringify(bare)).buffer}]);
+    const bare=await RV.project.unpack(new w.Uint8Array(saved));delete bare.fitmode;delete bare.solutionState;
+    await RV.cmd.openProject(bare);
     check(RV.solve.state.opts.formula==='' && St.load('fitmode')==='single','Options that the project does not hold were taken from the session before it');
     record('Options that a project does not hold take their defaults');
     check(!errors.length,errors.join('\n'));

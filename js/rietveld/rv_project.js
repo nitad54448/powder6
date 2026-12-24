@@ -1,20 +1,20 @@
-/* Portable compressed projects: JSON metadata in project.json, one little-endian binary copy of each observation
-   column and of the precision matrix of each WPPF extraction, and optional CF density arrays. */
+/* Portable compressed projects: JSON metadata in project.json, and a little-endian binary entry for each large block of
+   numbers: every observation column, the precision matrix of every WPPF extraction and, when it is asked for, the
+   density map of the charge-flipping solution. */
 RV.project = (function(){
   'use strict';
   var St=RV.state,S=St.S,columns=['tth','y','sig','weights'];
   /* The project format. One version is written and read, and nothing is converted: a change to what a file holds raises
-     VERSION, and a file of another version is refused with a message. LAST_BEFORE is the last Powder 6 that reads the
-     formats before this one. */
-  var FORMAT='powder6-project',VERSION=5,LAST_BEFORE='2.51.1';
+     VERSION, and a file of another version is refused with a message that names the Powder 6 that wrote it. */
+  var FORMAT='powder6-project',VERSION=6;
   function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
   // why doc cannot be read as a project, '' when it can
   function formatIssue(doc){
     if(!plain(doc) || doc.format!==FORMAT)return 'This is not a Powder 6 project.';
     if(doc.version===VERSION)return '';
     if(!Number.isInteger(doc.version))return 'The format version of this project is not readable.';
-    return doc.version<VERSION?'This project was saved by an earlier version of Powder 6 (project format '+doc.version+'), which this version does not read. Open it with Powder 6 '+LAST_BEFORE+', the last version that does.':
-      'This project was saved by a later version of Powder 6 (project format '+doc.version+'). Open it with that version.';
+    var by=/^Powder 6, (\d{1,4}\.\d{1,4}\.\d{1,4})/.exec(doc.program);
+    return 'This project was saved by '+(doc.version<VERSION?'an earlier':'a later')+' version of Powder 6 ('+(by?by[1]+', ':'')+'project format '+doc.version+'), and this version reads format '+VERSION+' only. Open it with the version that saved it.';
   }
   /* In memory a structure solution holds the WPPF extraction it was made from (solution.I), one object for all the
      solutions made from it. A file writes each extraction once, in a table, and a solution holds its key there. */
@@ -58,6 +58,8 @@ RV.project = (function(){
   function values(array){if(array.byteLength%8)throw new Error('Invalid observation column size.');var view=new DataView(array.buffer,array.byteOffset,array.byteLength),out=new Float64Array(array.length/8);for(var i=0;i<out.length;i++)out[i]=view.getFloat64(i*8,true);return out;}
   function ints32(array){return new Uint8Array(Int32Array.from(array).buffer);}
   function int32s(bytes){if(bytes.byteOffset%4)bytes=bytes.slice();return new Int32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);}
+  function floats32(array){return new Uint8Array(Float32Array.from(array).buffer);}
+  function float32s(bytes){if(bytes.byteOffset%4)bytes=bytes.slice();return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);}
   // Limits on what an archive may claim, so a damaged or hostile file fails with a message instead of exhausting memory.
   var LIMITS={json:256e6,column:8e8,rows:100000,files:100000,archive:512e6,decoded:1e9};
   // memory while a file is read, in bytes per byte: the text and the objects of project.json; a binary entry, which is
@@ -91,7 +93,9 @@ RV.project = (function(){
       return row;
     });
     doc.fitHistory.observations=[];
-    var sol=doc.solutionState=RV.solve?RV.solve.archive(!!opts.density,keys.of):null,used=new Set(records.map(function(r){return r.solution && r.solution.I;}));
+    // a density map is 4 bytes a grid point here, against about 20 of text in project.json
+    function density(map){return entry('density/cf.f32',map.length,floats32(map));}
+    var sol=doc.solutionState=RV.solve?RV.solve.archive(keys.of,opts.density?density:null):null,used=new Set(records.map(function(r){return r.solution && r.solution.I;}));
     if(sol)[sol.ints,sol.cf && sol.cf.I,sol.wy && sol.wy.I].forEach(function(k){used.add(k);});
     // The precision matrix is square, 8 bytes a value here against ~19 bytes of text in project.json: the largest thing a
     // solved structure puts in a project.
@@ -155,6 +159,11 @@ RV.project = (function(){
       check(pre.Q,8,'WPPF precision matrix');check(pre.index,4,'WPPF precision index');
       if(pre.n!==pre.index.length || pre.Q.length!==pre.n*pre.n)throw new Error('The precision matrix of WPPF extraction '+key+' is not square.');
     });
+    var sol=plain(doc.solutionState)?doc.solutionState:{},cf=plain(sol.cf)?sol.cf:{},N=plain(cf.best)?cf.best.gridSize:null,maps=[cf.best,cf.structure].filter(function(m){return plain(m) && m.map!=null;});
+    maps.forEach(function(m){
+      check(m.map,4,'density map');
+      if(!Number.isInteger(N) || m.map.length!==N*N*N)throw new Error('The density map does not have the size of its grid.');
+    });
     for(var row of rows){
       var raw=pool[row.key]={key:row.key};for(var c of columns)raw[c]=row.columns[c]?values(await read(row.columns[c],8)):null;
       if(!raw.tth || !raw.y || raw.tth.length!==raw.y.length)throw new Error('Invalid powder observations.');
@@ -166,10 +175,11 @@ RV.project = (function(){
       I.pre.Q=values(await read(I.pre.Q,8));I.pre.index=int32s(await read(I.pre.index,4));
       if(I.pre.index.some(function(i){return !plain(I.refl[i]);}))throw new Error('A WPPF precision index names a reflection that the extraction does not hold.');
     }
+    for(var m of maps)m.map=float32s(await read(m.map,4));
     doc.datasets.forEach(function(d){var raw=plain(d) && typeof d.dataKey==='string'?pool[d.dataKey]:null;if(!raw)throw new Error('Missing observations for '+(plain(d) && d.name || 'a dataset'));columns.forEach(function(c){d[c]=raw[c];});});
     // the runs and the solutions get their extraction back in place of its key
     function link(owner,field){var I=extractions.get(owner[field]);if(!I)throw new Error('This project names WPPF intensities that it does not hold.');owner[field]=I;}
-    var history=plain(doc.fitHistory)?doc.fitHistory:null,sol=plain(doc.solutionState)?doc.solutionState:{};
+    var history=plain(doc.fitHistory)?doc.fitHistory:null;
     if(history){history.observations=Object.values(pool);(Array.isArray(history.records)?history.records:[]).forEach(function(r){if(plain(r) && plain(r.solution))link(r.solution,'I');});}
     ['cf','wy'].forEach(function(k){if(plain(sol[k]) && sol[k].error==null)link(sol[k],'I');});
     if(sol.ints!=null)link(sol,'ints');
@@ -188,7 +198,7 @@ RV.project = (function(){
     if(RV.cmd && RV.cmd.defaultPresetsReady)await RV.cmd.defaultPresetsReady();
     if(RV.solve && RV.solve.gpuReady)await RV.solve.gpuReady();   // it sets the number of particles of the Wyckoff search
     RV.fitHistory.observations();var storage=RV.fitHistory.usage(),hasPicker=typeof window.showSaveFilePicker==='function' && window.isSecureContext!==false;
-    var choice=await ui.prompt('Save project',[{key:'compact',label:'Compact history',type:'checkbox',value:false,hint:'Keep the current fit of each method and every run marked Keep. Otherwise save every run in History.'},{key:'density',label:'Include CF density maps',type:'checkbox',value:false,hint:'Atomic candidates and source information are always saved; density grids can be large.'}],
+    var choice=await ui.prompt('Save project',[{key:'compact',label:'Compact history',type:'checkbox',value:false,hint:'Keep the current fit of each method and every run marked Keep. Otherwise save every run in History.'},{key:'density',label:'Include the CF density map',type:'checkbox',value:false,hint:'The map of the last charge-flipping solution: 1 MB for a grid of 64³ and 8 MB for 128³, before compression. Its sites and source information are always saved.'}],
       hasPicker?'Choose file…':'Save',
       'Observations: '+(storage.observations/1000000).toFixed(2)+' MB, stored once. Calculation history: '+(storage.history/1000000).toFixed(2)+' MB before compression. '+
       (hasPicker?'Next, choose the file name and folder.':'The file goes to your browser’s download folder (to choose it each time, enable “Ask where to save each file” in the browser’s download settings).'));

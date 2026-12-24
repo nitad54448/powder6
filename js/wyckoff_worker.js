@@ -46,8 +46,7 @@ function polarizationK(pol) {
 }
 
 /**
- * Lp from 2-theta and a polarisation DESCRIPTOR (object, or a bare number read
- * as a legacy monochromator 2-theta).
+ * Lp from 2-theta and a polarisation DESCRIPTOR.
  *
  * THE LENIENT POLICY, and that is a choice, not an accident. sharkoLp answers
  * 1 where the geometry is degenerate rather than NaN, so one bad angle
@@ -61,9 +60,7 @@ function polarizationK(pol) {
  * other behaviour, which is a difference nothing announced.
  *
  * If you already hold the ratio K, call sharkoLorentzPolarization(tth, K)
- * instead. Passing K here would be wrong in a way that is easy to miss: K = 0,
- * which is what a neutron pattern needs, would be read as a monochromator
- * angle of zero degrees and fall back to K = 1.
+ * instead. A number is refused here.
  */
 function lorentzPolarization(tthDeg, pol) {
     return sharkoLp(tthDeg, pol);
@@ -166,8 +163,7 @@ function wyMakeFwhmAt(job) {
 function wyRawObservationRows(job) {
     let negative = 0, nonFinite = 0;
     const applyLP = job.applyLP !== false;
-    const polModel = (job.polarization !== undefined && job.polarization !== null)
-        ? job.polarization : job.monochromatorTth;
+    const polModel = job.polarization;
 
     const rows = [];
     for (const peak of job.hklList || []) {
@@ -213,8 +209,7 @@ function wyRawObservationRows(job) {
 
 function wyObservationsFromHkl(job, symops) {
     const applyLP = job.applyLP !== false;
-    const polModel = (job.polarization !== undefined && job.polarization !== null)
-        ? job.polarization : job.monochromatorTth;
+    const polModel = job.polarization;
 
     const src = [];
     for (const peak of job.hklList || []) {
@@ -1562,8 +1557,7 @@ if (constraintBreak) {
             reflections: rawRows.map(r => ({ ...r })),
             wavelength: job.wavelength,
             radiation: job.radiation || 'xray',
-            polarisationK: polarizationK((job.polarization !== undefined && job.polarization !== null)
-                                          ? job.polarization : job.monochromatorTth),
+            polarisationK: polarizationK(job.polarization),
             // No gridSize. It described the edge of the density grid, which
             // runWyckoffSearch read only in its density mode; with that mode
             // gone the option has no meaning, and the local N it referred to

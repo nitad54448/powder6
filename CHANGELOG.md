@@ -2,6 +2,18 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 4.0.0 - 24 December 2026
+
+The three points that 3.0.1 left open: the density map in projects, the space-group test after Ctrl+Z, and the limits of History. The project format becomes 6 and no older format is read, which makes this a MAJOR release.
+
+1. **Project format 6.** A project saved by version 3.0.1 or earlier no longer opens. It is refused with a message that names the version that saved it, and the file is not changed: open it with that version. Nothing converts older projects. A project is always a zip file; one written as plain text, which 3.0.1 still read but did not write, is no longer read.
+2. **Density map of charge flipping.** With **Include CF density maps** ticked, a project held the map as text, twice: as the search left it, and placed on the origin of the space group. It now holds only the map that is shown, as binary numbers without loss. For a grid of 64³ that is 1 MB instead of 11 MB before compression, and for 128³ 8 MB instead of about 90 MB. The option is now called **Include the CF density map**, and its help gives these sizes. A map that does not have the size of its grid is refused when the project is opened.
+3. **Space-group test and Fourier map after Ctrl+Z.** Deleting a phase also deleted the result of its space-group test and its Fourier map, and Ctrl+Z brought the phase back without them. They are now only hidden while the phase is gone, and come back with it, also when Set in History brings it back. When the last phase was deleted, the table of its test stayed in Results → Structure. It no longer does.
+4. **Limits of History.** Lower limits in Settings could remove the run of the solution you work on when it was not the last one, for example after Set of an older run. That run is now kept, like the last run of each kind of search. After Ctrl+Z the limits are applied to the solution that the undo brings back. Opening a project no longer leaves runs out because of these limits.
+5. **Dataset chosen in Structure.** A project now says whether the dataset was chosen in **WPPF intensities**. Before, this was guessed when the project was opened, and a choice of the first selected dataset was lost. In a project with one phase, Ctrl+Z after the chosen dataset was deleted now brings back the choice too.
+6. **Removed.** The polarisation of a pattern could still be given to the charge-flipping and Wyckoff workers as a bare number, as older versions did. A number is now refused, because a ratio taken for an angle rescales every intensity without a message. The program itself never sent one.
+7. **Validation.** The corrections of points 1 to 6 have tests that fail on 3.0.1: in the Node suites `structure-runs`, `project-unpack` and `numerics`, and on the pages `solve-fixes`, `fourier` and `hostile-project`.
+
 ## 3.0.1 - 24 December 2026
 
 Corrections to 3.0.0, many of them to code that 3.0.0 had changed. It opens the projects of 3.0.0.

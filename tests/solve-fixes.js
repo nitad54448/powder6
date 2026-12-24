@@ -205,7 +205,7 @@
     q('#solve [data-sv="sgt"]').click();
     await until(()=>sv.sgt && !S.busy,'the space-group test');
     check(sv.sgt.phaseKey===ph.key && sv.sgt.dsId===ds.id && !sv.sgt.error,'The test does not record its phase: '+(sv.sgt.error || sv.sgt.phaseKey));
-    const saved=RV.solve.archive(false);check(saved.sgt.phaseKey===ph.key,'The saved test lost its phase');
+    const saved=RV.solve.archive();check(saved.sgt.phaseKey===ph.key,'The saved test lost its phase');
     const ph2=St.makePhase({name:'Other phase',sg:St.resolveSG(2),cell:{a:6,b:7,c:8,alpha:90,beta:95,gamma:90},atoms:[]});St.addPhase(ph2,[]);await frame();
     const sgtOut=()=>q('#sv-sgt-out'),hallOf=b=>b.getAttribute('data-sgset').split('|').slice(1).join('|');
     q('[data-svph="'+ph2.key+'"]').click();await frame();
@@ -219,9 +219,10 @@
     check(sv.sgt && sv.sgt.phaseKey===ph.key,'Restoring a project lost the phase of the test');
     q('[data-svph="'+ph.key+'"]').click();await frame();
     check(sgtOut().querySelector('.sgt-set'),'The restored test is not shown for its phase');
-    St.removePhase(ph2.key);await frame();check(sv.sgt,'Deleting another phase dropped the test');
-    St.removePhase(ph.key);await frame();check(!sv.sgt,'The test of a deleted phase was kept');
-    record('The space-group test is shown and applied only for the phase it was run on, saved with it, and dropped with it');
+    St.removePhase(ph2.key);await frame();check(sgtOut().querySelector('.sgt-set'),'Deleting another phase took the test away');
+    RV.history.take('delete the tested phase');St.removePhase(ph.key);await frame();check(!/Synthetic Si|absences/.test(sgtOut().textContent),'The test of a deleted phase is shown: '+sgtOut().textContent.slice(0,160));
+    RV.cmd.undo();await frame();check(sgtOut().querySelector('.sgt-set') && /of Synthetic Si/.test(sgtOut().textContent),'The test did not come back with its phase: '+sgtOut().textContent.slice(0,160));
+    record('The space-group test is shown and applied only for the phase it was run on, saved with it, and comes back with it after Ctrl+Z');
 
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

@@ -45,21 +45,26 @@ RV.fitHistory = (function () {
   }
   function usage(){var observations=0;Object.keys(data).forEach(function(k){['tth','y','sig','weights'].forEach(function(f){if(data[k][f])observations+=data[k][f].length*8;});});return {history:sizeOf(records),observations:observations,count:records.length,pinned:records.filter(function(r){return r.pinned;}).length};}
   function isActive(r){return r.kind==='fit' && !!active[r.method] && active[r.method].id===r.id;}
+  // the run of the live solution of its kind: that of the last search, or the one that Set or a project brought back
+  function isLive(r){var v=r.kind!=='fit' && RV.solve?RV.solve.state[r.kind]:null;return !!v && v.historyId===r.id;}
   // Fits, charge-flipping and Wyckoff runs each have their own quota, in number (per method) and in size, so a structure
   // search never evicts a fit. In size a kind of search gets half of what the fits get: with the default budget all
-  // three together stay below what a project file can hold (LIMITS in rv_project.js). The current fit of each method and
-  // the last run of each kind of search are never evicted.
+  // three together stay below what a project file can hold (LIMITS in rv_project.js). The current fit of each method, the
+  // last run of each kind of search and the run of its live solution are never evicted.
   function prune(){
-    var budget=(S.settings.historyMB || 100)*1000000,limit=Math.max(1,S.settings.historyCount || 20),groups={};
-    records.forEach(function(r){if(r.pinned)return;var g=r.method+'|'+r.kind;(groups[g]=groups[g] || []).push(r);});
-    var drop=new Set();Object.keys(groups).forEach(function(g){var list=groups[g],excess=list.length-limit;list.forEach(function(r){if(excess>0 && !isActive(r)){drop.add(r);excess--;}});});
+    var budget=(S.settings.historyMB || 100)*1000000,limit=Math.max(1,S.settings.historyCount || 20),groups={},last={};
+    records.forEach(function(r){last[r.kind]=r;if(r.pinned)return;var g=r.method+'|'+r.kind;(groups[g]=groups[g] || []).push(r);});
+    function free(r){return !r.pinned && !isActive(r) && !isLive(r) && (r.kind==='fit' || r!==last[r.kind]);}
+    var drop=new Set();Object.keys(groups).forEach(function(g){var list=groups[g],excess=list.length-limit;list.forEach(function(r){if(excess>0 && free(r)){drop.add(r);excess--;}});});
     KINDS.forEach(function(kind){
-      var list=records.filter(function(r){return r.kind===kind && !drop.has(r);}),last=kind==='fit'?null:list[list.length-1];
-      while(sizeOf(list)>(kind==='fit'?budget:budget/2)){var r=list.find(function(r){return !r.pinned && !isActive(r) && r!==last;});if(!r)break;drop.add(r);list.splice(list.indexOf(r),1);}
+      var list=records.filter(function(r){return r.kind===kind && !drop.has(r);});
+      while(sizeOf(list)>(kind==='fit'?budget:budget/2)){var r=list.find(free);if(!r)break;drop.add(r);list.splice(list.indexOf(r),1);}
     });
     if(drop.size)records=records.filter(function(r){return !drop.has(r);});
     gc();
   }
+  // The limits applied again: they changed in Settings, or an undo brought runs back. True when runs went.
+  function applyLimits(){var n=records.length;prune();if(records.length===n)return false;RV.bus.emit('fitHistory');return true;}
   function find(id){return records.find(function(r){return r.id===id;}) || null;}
   function list(m,kind){return records.filter(function(r){return (!m || r.method===m) && (!kind || r.kind===kind);});}
   function keep(id,on){var r=find(id);if(!r)return;records=records.map(function(old){return old===r?Object.assign({},old,{pinned:!!on}):old;});prune();RV.bus.emit('fitHistory');}
@@ -139,20 +144,21 @@ RV.fitHistory = (function () {
   function exportData(metadataOnly,extraction){S.datasets.forEach(observation);gc();return {active:clone(active),serial:serial,records:records.map(function(r){return recordCopy(r,extraction);}),models:clone(models),observations:Object.keys(data).map(function(k){var d=data[k],o={key:k};if(!metadataOnly)['tth','y','sig','weights'].forEach(function(f){o[f]=d[f]?Array.from(d[f]):null;});return o;})};}
   // the numbers of the runs and of their models come from one counter
   function numberOf(id){return +/\d+$/.exec(id)[0];}
-  function importData(doc){modelBytes=Object.create(null);resultPlots=new WeakMap();historySelected={};active=clone(doc && doc.active || {});records=(doc && doc.records || []).map(function(r){return recordCopy(r);});models=clone(doc && doc.models || {});data=Object.create(null);(doc && doc.observations || []).forEach(function(d){data[d.key]={key:d.key,tth:ArrayBuffer.isView(d.tth)?d.tth:Float64Array.from(d.tth || []),y:ArrayBuffer.isView(d.y)?d.y:Float64Array.from(d.y || []),sig:d.sig?(ArrayBuffer.isView(d.sig)?d.sig:Float64Array.from(d.sig)):null,weights:d.weights?(ArrayBuffer.isView(d.weights)?d.weights:Float64Array.from(d.weights)):null};});serial=records.map(function(r){return r.id;}).concat(Object.keys(models)).reduce(function(n,id){return Math.max(n,1+numberOf(id));},doc && doc.serial || 1);S.datasets.forEach(observation);prune();
+  function importData(doc){modelBytes=Object.create(null);resultPlots=new WeakMap();historySelected={};active=clone(doc && doc.active || {});records=(doc && doc.records || []).map(function(r){return recordCopy(r);});models=clone(doc && doc.models || {});data=Object.create(null);(doc && doc.observations || []).forEach(function(d){data[d.key]={key:d.key,tth:ArrayBuffer.isView(d.tth)?d.tth:Float64Array.from(d.tth || []),y:ArrayBuffer.isView(d.y)?d.y:Float64Array.from(d.y || []),sig:d.sig?(ArrayBuffer.isView(d.sig)?d.sig:Float64Array.from(d.sig)):null,weights:d.weights?(ArrayBuffer.isView(d.weights)?d.weights:Float64Array.from(d.weights)):null};});serial=records.map(function(r){return r.id;}).concat(Object.keys(models)).reduce(function(n,id){return Math.max(n,1+numberOf(id));},doc && doc.serial || 1);S.datasets.forEach(observation);gc();
     if(doc && doc.dropped && doc.dropped.length && RV.ui)RV.ui.log('History: '+doc.dropped.length+' saved run(s) were left out because their observations are not in the project: '+doc.dropped.join(', ')+'.','warn');
     RV.bus.emit('fitHistory');}
   function undoSnapshot(){S.datasets.forEach(observation);return {active:clone(active),records:records.slice(),models:Object.assign({},models),observations:Object.values(data)};}
   /* Undo puts the fits back as they were at the restore point; a fit made since goes with the values it gave. The structure
      runs made since stay, and so do kept fits: no undone edit made them, and there is no redo to bring them back. Keep is
-     not undone either. Run numbers are never given twice, so the historyId of a solution always means its own run. */
+     not undone either. Run numbers are never given twice, so the historyId of a solution always means its own run. The
+     limits are applied once the whole step is undone (RV.history): only then is it known which solution is live. */
   function undoTo(snap){
     var now=new Map(records.map(function(r){return [r.id,r];})),then=new Set(snap.records.map(function(r){return r.id;}));
     records=snap.records.map(function(r){return now.get(r.id) || r;}).concat(records.filter(function(r){return !then.has(r.id) && (r.kind!=='fit' || r.pinned);}));
     records.sort(function(a,b){return a.id.slice(4)-b.id.slice(4);});
     active=clone(snap.active);models=Object.assign({},snap.models,models);
     snap.observations.forEach(function(o){if(!data[o.key])data[o.key]=o;});
-    S.datasets.forEach(observation);prune();RV.bus.emit('fitHistory');
+    S.datasets.forEach(observation);gc();RV.bus.emit('fitHistory');
   }
   function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
   function texts(x){return Array.isArray(x) && x.every(function(v){return typeof v==='string';});}
@@ -357,7 +363,7 @@ RV.fitHistory = (function () {
     });
     RV.bus.on('fitHistory',render);RV.bus.on('tab',function(t){if(t==='history')render();});
     // '*': all of them, as Reset settings gives them. A run that goes may be the one that Results shows.
-    RV.bus.on('settings',function(k){if(k!=='historyMB' && k!=='historyCount' && k!=='*')return;var n=records.length;prune();if(records.length<n)RV.bus.emit('fitHistory');else renderUsage();});
+    RV.bus.on('settings',function(k){if(k!=='historyMB' && k!=='historyCount' && k!=='*')return;if(!applyLimits())renderUsage();});
   }
-  return {begin:begin,complete:complete,solution:solution,latest:latest,find:find,list:list,keep:keep,inspect:inspect,restore:restore,withResult:withResult,viewing:function(){return busyView;},changed:changed,usage:usage,prune:prune,exportData:exportData,undoSnapshot:undoSnapshot,undoTo:undoTo,importData:importData,validate:validate,validExtraction:validExtraction,validSolution:validSolution,solutionCopy:solutionCopy,observations:function(){S.datasets.forEach(observation);return data;},init:init,render:render,phaseDoc:phaseDoc,runReport:runReport,saveReport:saveReport,saveHistory:saveHistory,remove:remove};
+  return {begin:begin,complete:complete,solution:solution,latest:latest,find:find,list:list,keep:keep,inspect:inspect,restore:restore,withResult:withResult,viewing:function(){return busyView;},changed:changed,usage:usage,prune:prune,applyLimits:applyLimits,exportData:exportData,undoSnapshot:undoSnapshot,undoTo:undoTo,importData:importData,validate:validate,validExtraction:validExtraction,validSolution:validSolution,solutionCopy:solutionCopy,observations:function(){S.datasets.forEach(observation);return data;},init:init,render:render,phaseDoc:phaseDoc,runReport:runReport,saveReport:saveReport,saveHistory:saveHistory,remove:remove};
 })();

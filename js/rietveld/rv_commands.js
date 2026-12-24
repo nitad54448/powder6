@@ -146,7 +146,6 @@ RV.cmd = (function () {
       if(isProject){try{var document=await RV.project.unpack(buf);if(!importReady(context))return;project={name:f.name,document:document};}catch(e){ui.toast(f.name+': '+e.message,'err');}continue;}
       var head = '';
       try { head = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 65536))); } catch (e) { head = ''; }
-      if (/^\s*\{/.test(head) && (head.indexOf('"powder6-project"') >= 0)) { project = { name: f.name, text: new TextDecoder().decode(buf) }; continue; }
       if (/^\s*\{/.test(head) && (head.indexOf('"powder6-profile"') >= 0 || head.indexOf('"powder6-instrument-resolution"') >= 0)) { presets.push({ name: f.name, text: new TextDecoder().decode(buf) }); continue; }
       if (RV.absorption && /^\s*\{/.test(head) && (/absorption/i.test(f.name) || /"mu"\s*:\s*\[/.test(head))) {
         try { var raw=JSON.parse(new TextDecoder().decode(buf));var count=RV.absorption.loadDocument(raw,f.name,'eV');ui.toast('Loaded '+count+' elemental absorption tables from '+f.name+'. Energies without metadata are interpreted as eV.','ok'); }
@@ -163,7 +162,7 @@ RV.cmd = (function () {
       data.push({ name: f.name, buf: buf });
     }
     if(!importReady(context))return;
-    if (project) { try { await openProject(project.document || project.text); } catch (e) { ui.toast(project.name + ': ' + e.message, 'err'); } return; }
+    if (project) { try { await openProject(project.document); } catch (e) { ui.toast(project.name + ': ' + e.message, 'err'); } return; }
     var importedPhases = structures.length ? readStructures(structures) : [];
     if (data.length) await readData(data, importedPhases,context);
     for (var preset of presets) {if(!importReady(context))return;await applyPresetText(preset.text, preset.name);}
@@ -1559,15 +1558,14 @@ RV.cmd = (function () {
 
   // ---------------------------------------------------------------- projects
   function saveProject() { return RV.project.save(); }
-  async function openProject(text) {
+  // doc: a project file as RV.project.unpack reads it
+  async function openProject(doc) {
     if (!idle()) return;var context=importContext();
     // The bundled preset files are part of the document: let them land first, so the project's own start values are
     // merged over a settled state and the saved-state mark taken below is the one the file describes.
     await defaultPresetsReady();
     if(RV.solve && RV.solve.gpuReady)await RV.solve.gpuReady();
     if(!importReady(context))return;
-    var doc;
-    try { doc = typeof text==='object'?text:JSON.parse(text); } catch (e) { throw new Error('the project file is not valid JSON'); }
     var pj = St.prepareProject(doc);
     if(RV.solve)RV.solve.checkArchive(doc.solutionState);
     if ((S.datasets.length || S.phases.length) && !(await ui.confirm('Reading a project replaces the ' + plural(S.phases.length, 'phase') + ' and the ' + plural(S.datasets.length, 'dataset') + ' in memory and clears their restore points: it cannot be undone. Save the current project first if you need it.', 'Read project', false, 'Read project'))) return;
@@ -1586,7 +1584,7 @@ RV.cmd = (function () {
     ui.toast('Opened a project with ' + plural(S.phases.length, 'phase') + ' and ' + plural(S.datasets.length, 'dataset') + (notes.length ? '; ' + plural(notes.length, 'saved setting') + ' could not be used and ' + (notes.length === 1 ? 'was' : 'were') + ' left out (see the Log).' : '.'), notes.length ? 'warn' : 'ok');
   }
   async function openProjectFile() {
-    var fs = await ui.pickFiles({ accept: RV.project.EXTENSIONS.join(',') + ',.json,application/json,application/zip' });
+    var fs = await ui.pickFiles({ accept: RV.project.EXTENSIONS.join(',') + ',application/zip' });
     if (!fs.length) return;
     await readFiles(fs);
   }

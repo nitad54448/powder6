@@ -2,7 +2,7 @@
  * search: the same phase and dataset (WPPF intensities, chosen at the top of Structure), the atoms of the model for
  * the phases of F. The form is a block of Commands → Structure; the map and its peaks are a result of
  * Results → Structure ("Fourier map"). A map is recomputed on demand and is not kept in projects.
- *   RV.fourier = { html(block), render(), show(), state }
+ *   RV.fourier = { html(block), render(), show(), current(), state }
  */
 RV.fourier = (function(){
   'use strict';
@@ -12,6 +12,10 @@ RV.fourier = (function(){
   var FO={opts:{type:saved.type||'diff',dmin:saved.dmin||'',fine:saved.fine!==false,from:saved.from||'dataset',level:saved.level>0?saved.level:3,minSigma:saved.minSigma>0?saved.minSigma:4,negative:false,cell:saved.cell!==false,atoms:saved.atoms!==false},result:null};
   function $(q){return document.querySelector(q);}
   function SV(){return RV.solve.state;}
+  // The map to show, null when there is none. The map of a deleted phase is kept but not shown: an undo can bring the
+  // phase back, and its number is never given to another one.
+  function current(){return FO.result&&St.phaseByKey(FO.result.phaseKey)?FO.result:null;}
+  var rendered=null;   // the map that the panels show
   function saveOpts(){var o=FO.opts;St.store('fourier',{type:o.type,dmin:o.dmin,fine:o.fine,from:o.from,level:o.level,minSigma:o.minSigma,cell:o.cell,atoms:o.atoms});}
   var HELP={block:'A Fourier map from the WPPF intensities of the phase and dataset chosen above, with the phases of the atoms of the model: a difference map shows where the model lacks electron density (or scattering length) and where it has too much, the observed map the atoms the data support. A powder line holds several reflections, so each overlap group is shared among them in proportion to the calculated intensities; the map is only as good as that sharing and the model. It works for one phase, with one dataset or the one you choose in Structure.',
     type:'The phases always come from the model.',dmin:'Blank: the smallest d of the extracted reflections.',fine:'Twice as many points per axis: smoother maps and better peak positions, a little slower.',from:'Which values of the atoms give the phases of F.',minSigma:'Peaks weaker than this, in standard deviations of the map, are not listed. Peaks of 3σ or less are usually noise in a powder map.'};
@@ -97,7 +101,7 @@ RV.fourier = (function(){
       '<p class="hint">Peaks of the '+esc(typeLabel(R.type))+' map above '+R.res.minSigma+' σ, one per set of symmetry-equivalent positions (Copies: how many were found). Heights are approximate: the observed amplitudes are put on the scale of Fc by one factor. A positive peak of a difference map far from every atom (≳ 1 Å) is a candidate atom: Add atom… puts it into the phase with the scatterer you name, on its special position if it is on one. Negative peaks mark atoms that are too heavy, misplaced or have too large an occupancy.</p>';
   }
   function render(){
-    var R=FO.result,none=$('#sv-fo-none'),host=$('#sv-fo-density'),peaks=$('#sv-fo-peaks'),sum=$('#sv-fo-sum'),n=$('#sv-fo-peaks-n');
+    var R=rendered=current(),none=$('#sv-fo-none'),host=$('#sv-fo-density'),peaks=$('#sv-fo-peaks'),sum=$('#sv-fo-sum'),n=$('#sv-fo-peaks-n');
     if(!none&&!peaks)return;
     sync();
     if(!R){if(none)none.hidden=false;if(host)host.hidden=true;if(peaks)peaks.innerHTML='<p class="hint">No map yet.</p>';if(sum)sum.textContent='';if(n)n.textContent='';return;}
@@ -120,7 +124,7 @@ RV.fourier = (function(){
   }
   // draws the map when it is on screen (Results → Structure → Fourier map, block open)
   function show(){
-    var R=FO.result,canvas=$('#sv-fo-canvas');
+    var R=current(),canvas=$('#sv-fo-canvas');
     if(!R||!canvas||!RV.app||RV.app.resultTab()!=='structure-results'||RV.layout.structureKind()!=='fo'||!(RV.acc&&RV.acc.isShown(canvas)))return;
     var note=$('#sv-fo-note');
     if(typeof Density3D==='undefined'){if(note)note.textContent='The density viewer (js/density3d.js) is missing.';return;}
@@ -131,17 +135,17 @@ RV.fourier = (function(){
     }catch(e){if(note)note.textContent='Map display: '+e.message;}
   }
   function saveMap(){
-    var R=FO.result;if(!R)return;
+    var R=current();if(!R)return;
     ui.download('fourier_'+R.type+'_'+ui.fileStamp()+'.json',JSON.stringify({format:'powder6-density',version:1,kind:'fourier-'+R.type,phase:R.phaseName,dataset:R.dsName,gridSize:R.res.N,cell:R.cell,axisOrder:'x-fastest: x + N*(y + N*z)',unit:unit(R),sigma:R.res.sigma,map:Array.from(R.res.map)},null,2),'application/json');
   }
   // the peak list as CSV: sign, fractional x y z, height in sigma and in e/A^3 (fm/A^3), nearest atom, its distance, copies
   function savePeaks(){
-    var R=FO.result;if(!R||!R.res.peaks.length)return;
+    var R=current();if(!R||!R.res.peaks.length)return;
     var rows=[['sign','x','y','z','sigma','height ('+unit(R)+')','nearest atom','distance (A)','copies']].concat(R.res.peaks.map(function(p){return [p.sign>0?'+':'-',p.x.toFixed(5),p.y.toFixed(5),p.z.toFixed(5),Math.abs(p.sigmas).toFixed(2),p.height.toFixed(4),p.atom||'',p.distance.toFixed(3),p.copies];}));
     ui.download('fourier_peaks_'+R.type+'_'+ui.fileStamp()+'.csv',rows.map(function(r){return r.map(function(c){c=String(c);return /[",\r\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(',');}).join('\r\n')+'\r\n','text/csv');
   }
   async function addAtom(i){
-    var R=FO.result,p=R&&R.res.peaks[i],ph=R&&St.phaseByKey(R.phaseKey);
+    var R=current(),p=R&&R.res.peaks[i],ph=R&&St.phaseByKey(R.phaseKey);
     if(!p||!ph||S.busy)return;
     var used=new Set(ph.atoms.map(function(a){return a.label;})),k=ph.atoms.length+1;while(used.has('X'+k))k++;
     var v=await ui.prompt('Add the peak to '+ph.name,[
@@ -191,12 +195,12 @@ RV.fourier = (function(){
   function init(){
     document.addEventListener('click',onClick);document.addEventListener('change',onChange);
     RV.bus.on('tab',function(){if(RV.app.resultTab()==='structure-results'&&RV.layout.structureKind()==='fo')show();});
-    RV.bus.on('theme',function(){if(typeof Density3D!=='undefined'&&FO.result&&RV.layout.structureKind()==='fo')Density3D.applyTheme();});
+    RV.bus.on('theme',function(){if(typeof Density3D!=='undefined'&&current()&&RV.layout.structureKind()==='fo')Density3D.applyTheme();});
     RV.bus.on('project',reset);
-    RV.bus.on('phases',function(){if(FO.result&&!St.phaseByKey(FO.result.phaseKey)){FO.result=null;render();}});
+    RV.bus.on('phases',function(){if(current()!==rendered)render();});   // its phase was deleted, or came back
     // the button says what is missing: the atoms of the phase, or its WPPF intensities. Both change with the
     // data (an atom added, a fit, another phase or dataset chosen), so the state follows those events.
     ['phases','params','stats','datasets','selection','tables'].forEach(function(ev){RV.bus.on(ev,function(){sync();});});
   }
-  return {init:init,reset:reset,html:html,render:render,show:show,state:FO,run:run,sync:sync};
+  return {init:init,reset:reset,html:html,render:render,show:show,current:current,state:FO,run:run,sync:sync};
 })();

@@ -47,8 +47,11 @@ test('Lorentz and polarisation factors match their definitions', () => {
   near(crystal.sharkoPolarizationFactor(60, 1), (1 + 0.25) / 2, 1e-12, 'P at 60 deg, K = 1');
   near(crystal.sharkoLorentzPolarization(90, 1), 0.5 / (0.5 * Math.SQRT1_2), 1e-12, 'Lp at 90');
   assert.equal(crystal.sharkoLorentzPolarization(0, 1), 1, 'a degenerate angle leaves the intensity alone');
-  near(crystal.sharkoPolarizationK(0), 1, 0, 'no monochromator');
-  near(crystal.sharkoPolarizationK(26.6), Math.cos(26.6 * Math.PI / 180) ** 2, 1e-12, 'monochromator angle');
+  near(crystal.sharkoPolarizationK({ monoTth: 0 }), 1, 0, 'no monochromator');
+  near(crystal.sharkoPolarizationK({ monoTth: 26.6 }), Math.cos(26.6 * Math.PI / 180) ** 2, 1e-12, 'monochromator angle');
+  assert.equal(crystal.sharkoPolarizationK(), 1, 'an unpolarised tube');
+  assert.equal(crystal.sharkoPolarizationK({ mode: 'none' }), 0); assert.equal(crystal.sharkoPolarizationK({ K: 0 }), 0);
+  for (const number of [0, 1, 26.6]) assert.throws(() => crystal.sharkoPolarizationK(number), /not a number/);
 });
 
 function skyline(rows) {            // rows: full symmetric matrix as arrays; the envelope is each row's first non-zero column

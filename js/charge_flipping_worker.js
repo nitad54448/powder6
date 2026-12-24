@@ -438,11 +438,8 @@ function findSystematicAbsences(N, symops, centring) {
 //        K = (1-f)/f           synchrotron, f = perpendicular-polarised
 //                              fraction
 //
-//  `pol` may be:
-//    * a descriptor { K } (or { mode, monoTth, polFrac }) from the host,
-//    * a bare number, read as a monochromator 2-theta for backward
-//      compatibility with the old two-argument call,
-//    * absent, which reproduces the historical unpolarised behaviour.
+//  `pol` is a descriptor from the host, { K } or { mode, monoTth, polFrac };
+//  absent, it is that of an unpolarised tube.
 // ---------------------------------------------------------------------------
 function polarizationK(pol) {
     // Delegates to crystal.js, which every entry point loads. Kept as a name
@@ -453,8 +450,7 @@ function polarizationK(pol) {
 }
 
 /**
- * Lp from 2-theta and a polarisation DESCRIPTOR (object, or a bare number read
- * as a legacy monochromator 2-theta).
+ * Lp from 2-theta and a polarisation DESCRIPTOR.
  *
  * THE LENIENT POLICY, and that is a choice, not an accident. sharkoLp answers
  * 1 where the geometry is degenerate rather than NaN, so one bad angle
@@ -468,9 +464,7 @@ function polarizationK(pol) {
  * other behaviour, which is a difference nothing announced.
  *
  * If you already hold the ratio K, call sharkoLorentzPolarization(tth, K)
- * instead. Passing K here would be wrong in a way that is easy to miss: K = 0,
- * which is what a neutron pattern needs, would be read as a monochromator
- * angle of zero degrees and fall back to K = 1.
+ * instead. A number is refused here.
  */
 function lorentzPolarization(tthDeg, pol) {
     return sharkoLp(tthDeg, pol);
@@ -578,10 +572,7 @@ const applyLP = job.applyLP !== false;
 
 
 
-    // The host may send a full polarisation descriptor; `monochromatorTth`
-    // stays supported so an older caller keeps working unchanged.
-    const polModel = (job.polarization !== undefined && job.polarization !== null)
-        ? job.polarization : job.monochromatorTth;
+    const polModel = job.polarization;
     let lpFromHost = 0, lpFromModel = 0;
     const tolTth = Number.isFinite(job.overlapTolTth) ? job.overlapTolTth : 0.05;
 

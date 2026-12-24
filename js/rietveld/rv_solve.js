@@ -130,7 +130,7 @@ RV.solve = (function () {
   }
   // the dataset that the structure result k on screen was made from; null when it is gone, or when there is no result
   function sourceDataset(k){
-    return withSolution(k,function(){var from=k==='sgt'?SV.sgt:k==='fo'?RV.fourier && RV.fourier.state.result:SV[k] && (SV[k].I || SV[k]);return from?St.byId(from.dsId):null;});
+    return withSolution(k,function(){var from=k==='sgt'?shownTest():k==='fo'?RV.fourier && RV.fourier.current():SV[k] && (SV[k].I || SV[k]);return from?St.byId(from.dsId):null;});
   }
   function renderSelectedSolution(k){
     if(k==='sgt'){renderSgtOut();return;}
@@ -287,7 +287,7 @@ RV.solve = (function () {
   }
 
   // ---------------------------------------------------------------- the phase and the dataset
-  // chosenDs: the dataset picked in the "in" list of WPPF intensities, kept while it holds the phase
+  // chosenDs: the dataset picked in the "in" list of WPPF intensities, used while it is there and holds the phase
   var preparationPending=false, preparationAttempts={}, chosenDs=null;
   // What the intensities of ph in ds depend on: the values, instrument and ticks of the dataset, the phases it holds and
   // the definition of ph that the fit uses (not its name or colour). A change of any of them makes the extraction old.
@@ -319,8 +319,6 @@ RV.solve = (function () {
   }
   function phase() { return St.phaseByKey(SV.phaseKey); }
   function dataset() { return St.byId(SV.dsId); }
-  // with one phase: the dataset chosen in the list while it holds the phase; otherwise the first selected one
-  function onlyDataset(){var chosen=St.byId(chosenDs);return St.hasPhase(chosen,S.phases[0])?chosen:St.first();}
   function pickDefaults() {
     var cur = St.currentPhase();
     if (!phase()) {
@@ -328,7 +326,8 @@ RV.solve = (function () {
       SV.phaseKey = cur && cur.method === 'wppf' ? cur.key : (w[0] || cur || {}).key || null;
     }
     if(S.phases.length===1){
-      var only=S.phases[0],ds=onlyDataset(),holds=St.hasPhase(ds,only);if(!holds || ds.id!==chosenDs)chosenDs=null;
+      // the dataset chosen in the list while it holds the phase, otherwise the first selected one
+      var only=S.phases[0],chosen=St.byId(chosenDs),ds=St.hasPhase(chosen,only)?chosen:St.first(),holds=St.hasPhase(ds,only);
       SV.phaseKey=only.key;SV.dsId=ds ? ds.id : null;SV.ints=holds?prepared(ds,only):null;
       return;
     }
@@ -521,6 +520,9 @@ RV.solve = (function () {
   }
   // the phase a space-group test was run on, null when it is gone
   function sgtPhase(T) { return T ? St.phaseByKey(T.phaseKey) : null; }
+  /* The test to show, null when there is none. The test of a deleted phase is kept in SV.sgt but not shown: an undo, or
+     Set in History, can bring the phase back, and its number is never given to another one. */
+  function shownTest() { return sgtPhase(SV.sgt) ? SV.sgt : null; }
   // a group chosen in the table of the test sets the space group of the phase that was tested
   function useSetting(number, hall) {
     var ph = SV.sgt ? sgtPhase(SV.sgt) : St.phaseByKey(SV.ints ? SV.ints.phaseKey : SV.phaseKey);
@@ -1182,7 +1184,11 @@ RV.solve = (function () {
     dirty = false;
     pickDefaults();
     if (!S.sgReady) { host.innerHTML = '<div class="empty-pane"><p>' + (S.sgLoading ? 'Loading the space-group database…' : 'The space-group database is not loaded: open index.html through a web server.') + '</p></div>'; return; }
-    if (!S.phases.length) { host.innerHTML = '<div class="empty-pane"><p>No phase yet.</p><p class="hint">Make a phase from its space group and cell (Phases, New phase), fit it by WPPF, then solve its structure here.</p></div>'; return; }
+    if (!S.phases.length) {
+      host.innerHTML = '<div class="empty-pane"><p>No phase yet.</p><p class="hint">Make a phase from its space group and cell (Phases, New phase), fit it by WPPF, then solve its structure here.</p></div>';
+      renderInt(); renderSgtOut();   // their panels are in Results: what they show is of a phase that is gone
+      return;
+    }
     var o = SV.opts, acc = RV.acc ? RV.acc.attr : function (k, d) { return d ? ' open' : ''; };
     // help: {text, label} for a question-mark icon at the right end of the title, for help that belongs to the whole
     // block rather than to one field (a field's help is its tooltip, on its label and on its control).
@@ -1368,9 +1374,7 @@ RV.solve = (function () {
   function renderSgtOut() {
     var el = $('#sv-sgt-out');
     if (!el) return;
-    var T = SV.sgt, tested = sgtPhase(T), cur = phase();
-    // a test of a deleted phase is dropped; a test of another phase is not offered as choices for this one
-    if (T && !tested) SV.sgt = T = null;
+    var T = shownTest(), tested = sgtPhase(T), cur = phase();   // a test of another phase is not offered as choices for this one
     if (!T) { el.innerHTML = SV.ints ? '' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'; return; }
     if (cur && tested !== cur) { el.innerHTML = '<p class="hint">The last space-group test is of ' + esc(tested.name) + ' in ' + esc(T.dsName) + '. Select ' + esc(tested.name) + ' in WPPF intensities to see it, or test the space groups of ' + esc(cur.name) + '.</p>'; return; }
     if (T.error) { el.innerHTML = '<p class="sv-warn">' + esc(T.error) + '</p>'; return; }
@@ -1457,10 +1461,11 @@ RV.solve = (function () {
     rows.forEach(function(r){if(r.error || best && r.seed===best.seed)return;other.add(r.seed);if(Number.isFinite(r.mapCorrelation)){compared.add(r.seed);if(r.mapCorrelation>=search.mapAgreementThreshold)agree.add(r.seed);}});
     return '<h3>Adaptive search</h3><p class="hint">'+esc(cfQualityText(search.quality))+'</p><p class="hint">Selected the lowest CF R using the same observations and overlap groups. Map agreement ≥ '+f(search.mapAgreementThreshold,2)+': '+agree.size+' of '+other.size+' other independent seeds ('+compared.size+' compared), allowing periodic grid translations and inversion. Reproducibility does not establish a correct structure.</p><div class="table-wrap"><table class="grid compact"><thead><tr><th>Start</th><th>δ/σ</th><th>Weak</th><th>λ</th><th>CF R</th><th>Map correlation</th><th>Seed</th></tr></thead><tbody>'+rows.map(function(r){return '<tr'+(r.start===R.bestTrial?' class="best"':'')+'><td>'+esc(r.start)+(r.start===R.bestTrial?' ✓':'')+'</td><td>'+f(r.threshold,2)+'</td><td>'+f(r.weakFraction,2)+'</td><td>'+f(r.symLambda,2)+'</td><td>'+(r.error?esc(r.error):f(r.bestR,4))+'</td><td>'+f(r.mapCorrelation,3)+'</td><td>'+esc(r.seed)+'</td></tr>';}).join('')+'</tbody></table></div>';
   }
+  // The density map of a charge-flipping solution: placed on the origin of the space group when its sites were found,
+  // otherwise as the search left it. null when there is none: a run of History has no map.
+  function cfMap(R){return R && (R.structure && R.structure.map || R.best && R.best.map) || null;}
   function cfDensityData() {
-    var R=SV.cf;
-    if(!R || !R.best)return null;
-    var aligned=R.structure && R.structure.map, map=aligned || R.best.map;
+    var R=SV.cf,map=cfMap(R),aligned=map && R.structure && R.structure.map;
     if(!map)return null;
     var grid=R.best.gridSize;
     if(map.length !== grid*grid*grid)return null;
@@ -1662,7 +1667,7 @@ RV.solve = (function () {
   // The text and the pictures of the structure solution (kind: of one result only); no lines when there is none. Every
   // part names the intensities it was made from: they need not be the current ones, nor those of the other parts.
   function report(kind) {
-    var L = [], T = SV.sgt, cf = SV.cf, wy = SV.wy;
+    var L = [], T = shownTest(), cf = SV.cf, wy = SV.wy;
     function has(k) { return !kind || kind === k; }
     function from(I) { L.push('intensities\t' + I.det.length + ' WPPF intensities of ' + I.phaseName + ' (' + I.sg.symbol + ') in ' + I.dsName + ', extracted ' + I.stamp + (I.nVar ? ', sigma with ' + I.nVar + ' parameters integrated out' : '')); }
     function sites(st) {
@@ -1724,17 +1729,16 @@ RV.solve = (function () {
   /* The solution state as a project file holds it. Each solution is saved whole, whether or not History has its run: the
      choices made on it since (the elements and sites of a charge-flipping solution, the Z of a Wyckoff one) are only
      here. extraction(I) gives what is written for an extraction (its key in the file, see RV.project); without it the
-     extraction itself is. */
-  function archive(includeDensity,extraction){
+     extraction itself is. density(map) gives what is written for the density map, the one that is shown; without it no
+     map is saved. */
+  function archive(extraction,density){
+    var map=cfMap(SV.cf);
     function name(I){return I && extraction?extraction(I):I;}
     function whole(v){return v?Object.assign({},v,{I:name(v.I)}):v;}
-    // With one phase, the dataset that the tab takes now: SV.dsId is the one it took last, maybe for another selection,
-    // and restoreArchive would read that as a choice.
-    var ds=S.phases.length===1?onlyDataset():dataset();
-    return JSON.parse(JSON.stringify({cf:whole(SV.cf),wy:whole(SV.wy),ints:name(SV.ints),sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:ds?ds.id:null,phaseKey:SV.phaseKey,
+    return JSON.parse(JSON.stringify({cf:whole(SV.cf),wy:whole(SV.wy),ints:name(SV.ints),sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:SV.dsId,chosenDs:chosenDs,phaseKey:SV.phaseKey,
       // The values of the dataset changed since the extraction: restoreArchive would compare it with those changed values,
       // which are the ones saved, and take it as current.
-      intsStale:!!staleNote()},function(k,v){if(!includeDensity && k==='map' && (Array.isArray(v)||ArrayBuffer.isView(v)))return undefined;return ArrayBuffer.isView(v)?Array.from(v):v;}));
+      intsStale:!!staleNote()},function(k,v){if(k==='map')return density && v===map?density(v):undefined;return ArrayBuffer.isView(v)?Array.from(v):v;}));
   }
   // The solution state of a project that is about to be opened: throws when a part of it is not what archive writes.
   function checkArchive(value){
@@ -1751,9 +1755,9 @@ RV.solve = (function () {
   /* A fingerprint of the archived solution state, for the saved-state comparison in RV.project: the values archive()
      carries that a result or a choice on it gives, mixed into a 32-bit hash instead of being copied and stringified.
      Cloning the archive there cost a second copy of every reflection table and of the WPPF precision block on every save
-     and every leave-page check -- tens of megabytes with a solved structure, on the one path that must be cheap. Density
-     maps are left out, exactly as archive(false) leaves them out, and so is what looking at the project sets by itself:
-     the phase and dataset taken in the Structure tab, the structure shown, and the intensities prepared there. */
+     and every leave-page check -- tens of megabytes with a solved structure, on the one path that must be cheap. The
+     density map is left out, because it is saved only when it is asked for, and so is what looking at the project sets by
+     itself: the phase and dataset taken in the Structure tab, the structure shown, and the intensities prepared there. */
   function archiveFingerprint(){
     var buf=new ArrayBuffer(8),f64=new Float64Array(buf),u32=new Uint32Array(buf),h=0x811c9dc5|0;
     function mix(x){h=Math.imul(h^(x|0),16777619)|0;}
@@ -1777,7 +1781,7 @@ RV.solve = (function () {
       }
       var keys=Object.keys(v);mix(29);mix(keys.length);
       for(var k=0;k<keys.length;k++){
-        if(keys[k]==='map')continue;      // archive(false) leaves the density grids out
+        if(keys[k]==='map')continue;
         text(keys[k]);walk(v[keys[k]]);
       }
     }
@@ -1791,13 +1795,11 @@ RV.solve = (function () {
     solutionSelection={};solutionViews={};inspectingSolution=false;drawn={};
     value=value || {};
     ['cf','wy','ints','dsId','phaseKey','shown','sgt'].forEach(function(k){if(value[k]!==undefined)SV[k]=value[k];});
-    // with one phase, a dataset other than the first selected one was chosen in the list, and stays chosen (onlyDataset)
-    if(S.phases.length===1 && SV.dsId!==(St.first() || {}).id)chosenDs=SV.dsId;
+    chosenDs=value.chosenDs || null;
     // A saved copy keeps only what has the type of the defaults: a hand-edited file cannot put an object in a number.
     SV.opts=cleanOpts(value.opts);
     var d=SV.ints && St.byId(SV.ints.dsId);
     if(d && d.inst.lambda1===SV.ints.lambda)cacheExtraction(d,SV.ints,value.intsStale);else SV.ints=null;
-    [SV.cf && SV.cf.best,SV.cf && SV.cf.structure].forEach(function(m){if(m && m.map)m.map=Float32Array.from(m.map);});
     saveOpts();dirty=true;if(!(options && options.silent))render();
   }
 
@@ -1829,8 +1831,8 @@ RV.solve = (function () {
     RV.bus.on('tab', function () { if(active() && dirty)render();else if(active()){renderBar();renderInt();renderStOut();} });
     RV.bus.on('acc', onAcc);
     // An extraction is current while its dataset's fit, values and phase definition are (prepared() compares them), so
-    // an unrelated edit, a rename or a colour leaves it usable; a test of a deleted phase is dropped.
-    RV.bus.on('phases', function () { if (SV.sgt && !sgtPhase(SV.sgt)) SV.sgt = null; refresh(); });
+    // an unrelated edit, a rename or a colour leaves it usable.
+    RV.bus.on('phases', refresh);
     RV.bus.on('params', function () { if (active()) { renderBar(); renderInt(); renderDensity(); } else dirty = true; });
     RV.bus.on('stats', function () { if (active()) renderBar(); else dirty = true; });
     RV.bus.on('phaseSel', function () { var cur = St.currentPhase(); if (cur && cur.method === 'wppf' && cur.key !== SV.phaseKey) { SV.phaseKey = cur.key; refresh(); } });

@@ -77,7 +77,7 @@
       check(q('[data-fo="run"]').disabled && /values changed/.test(q('[data-fo="run"]').title),'Structure hidden: Compute the map is enabled on intensities of values since changed: '+q('[data-fo="run"]').title);
       // saved now and read back (a project reopened): the values it is compared with are then the changed ones, so the
       // archive must say it is out of date
-      const saved=RV.solve.archive(false);check(saved.ints && saved.intsStale===true,'Outdated intensities were saved as current');
+      const saved=RV.solve.archive();check(saved.ints && saved.intsStale===true,'Outdated intensities were saved as current');
       RV.solve.restoreArchive(saved,{silent:true});check(/values changed/.test(RV.solve.staleNote()),'Outdated intensities read back from a project are taken as current: '+RV.solve.staleNote());
       St.setParam('zero',zero0,[ds]);await RV.cmd.fit();
       record('Structure hidden: kept intensities of changed values disable the map, also once saved and read back');
@@ -97,6 +97,14 @@
     check(q('[data-fo="run"]').disabled,'Compute the map is enabled without a chosen dataset');
     sv.dsId=ds.id;RV.fourier.sync();await frame();
     record('the button follows the phase, the dataset and the intensities');
+
+    // the map of a deleted phase is not shown, and comes back with the phase
+    RV.layout.structureResult('fo');await frame();const peaks=()=>q('#sv-fo-peaks').textContent,before=peaks();check(!q('#sv-fo-density').hidden && q('#sv-fo-peaks table') && RV.solve.sourceDataset('fo'),'The observed map is no longer shown');
+    RV.history.take('delete the phase');St.removePhase(ph.key);await frame();
+    check(q('#sv-fo-density').hidden && !q('#sv-fo-none').hidden && !q('#sv-fo-peaks table') && !RV.solve.sourceDataset('fo'),'The map of a deleted phase is shown: '+peaks().slice(0,120));
+    q('#sv-fo-note').textContent='';RV.cmd.undo();await frame();
+    check(!q('#sv-fo-density').hidden && q('#sv-fo-none').hidden && peaks()===before && /Observed/.test(q('#sv-fo-note').textContent),'The map did not come back with its phase: '+q('#sv-fo-note').textContent+' / '+peaks().slice(0,120));
+    record('the map of a deleted phase is not shown, and comes back with the phase after Ctrl+Z');
 
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

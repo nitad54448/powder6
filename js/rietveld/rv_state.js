@@ -1518,8 +1518,9 @@ RV.state = (function () {
   /* The highest dataset number and the highest phase number (3 for the key p3) that a document names anywhere: its
      datasets and phases, the runs of its calculation history (and the fixed sources they depend on), parameter links (also
      those kept per method), values, limits and flags kept under the name of a phase that is gone (p3.a), global-fit
-     summaries and the structure solutions. New datasets and phases are numbered above them, so the number of a deleted one
-     is never given to another pattern or phase that a run of History, a link or a kept value would then mistake for it. */
+     summaries, the structure solutions and the dataset chosen in Structure. New datasets and phases are numbered above
+     them, so the number of a deleted one is never given to another pattern or phase that a run of History, a link or a
+     kept value would then mistake for it. */
   function highestNumbers(doc) {
     var top = { dataset: 0, phase: 0 }, seen = new Set();   // seen: the runs made from one extraction share it
     function dataset(n) { if (Number.isSafeInteger(n) && n > top.dataset && n < 1e15) top.dataset = n; }
@@ -1538,7 +1539,7 @@ RV.state = (function () {
       Object.keys(o).forEach(function (k) {
         var v = o[k];
         phase(k);
-        if (k === 'dsId' || k === 'datasetId' || k === 'sourceDatasetId') dataset(v);
+        if (k === 'dsId' || k === 'chosenDs' || k === 'datasetId' || k === 'sourceDatasetId') dataset(v);
         else if (k === 'key' || k === 'phaseKey' || k === 'sourcePhase' || (k === 'name' && (name === 'source' || name === 'target'))) phase(v);
         else walk(v, k, depth + 1);
       });
@@ -1558,7 +1559,7 @@ RV.state = (function () {
     var lim = {};
     Object.keys(S.limits).forEach(function (n) { lim[n] = S.limits[n].map(function (v) { return Number.isFinite(v) ? v : (v > 0 ? 'inf' : '-inf'); }); });
     return JSON.stringify({
-      format: RV.project.FORMAT, version: RV.project.VERSION, parameterUnits: {sampleSize:'um'}, program: 'Powder 6, ' + RV.version, saved: new Date().toISOString(),
+      format: RV.project.FORMAT, version: RV.project.VERSION, program: 'Powder 6, ' + RV.version, saved: new Date().toISOString(),
       disabledPhases:S.disabledPhases, parameterLinks:S.parameterLinks, selection:Array.from(S.sel), focus:S.focus,
       fitHistory:!opts.noHistory && RV.fitHistory ? RV.fitHistory.exportData(!!opts.metadataOnly, opts.extraction || plainExtraction) : null,
       calculation: S.calculation, calculationOptions: S.calculationOptions, fitmode:load('fitmode') || 'single', phaseSelection:S.phaseSel, presetDefaults:S.presetDefaults, settings: S.settings, shared: S.shared, limits: lim,
@@ -1787,6 +1788,7 @@ RV.history = (function () {
     if (pending === pt.id) pending = null;
     apply(pt.st);
     if (pt.undone) pt.undone();
+    if (RV.fitHistory) RV.fitHistory.applyLimits();
     if (!silent) RV.ui.toast('Undone: ' + pt.label + ' (back to ' + pt.time.toLocaleTimeString() + ').', 'ok');
   }
   // every restore point forgotten: an opened project starts its own history

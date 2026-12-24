@@ -109,8 +109,10 @@
     const other=new w.JSZip();other.file('data.xml','<x/>');const zipBytes=await other.generateAsync({type:'uint8array'});
     await RV.cmd.readFiles([new w.File([zipBytes],'pattern.zip')]);await frame();
     check(!/Opened a project/.test(status()),'A zip without project.json was taken for a project');
+    const text=await (await w.JSZip.loadAsync(w.Uint8Array.from(bytes))).file('project.json').async('string');await RV.cmd.readFiles([new w.File([text],'project.json')]);await frame();
+    check(!/Opened a project/.test(status()) && confirms===3,'The project.json of a project was taken for the whole project');
     check(q('#pane-about').textContent.includes('.project'),'About does not name the extension');
-    record('projects are saved as .project; .archive and any zip holding project.json open, other zips do not',{status:status().slice(0,80)});
+    record('projects are saved as .project; .archive and any zip holding project.json open, other zips and a project.json alone do not',{status:status().slice(0,80)});
 
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

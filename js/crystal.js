@@ -399,23 +399,18 @@ function dSpacing(cell, h, k, l) {
 //  copies that preceded it did not agree.
 //
 //  The split that caused the trouble is between the POLARISATION RATIO K,
-//  which is a number, and a polarisation DESCRIPTOR, which is an object (or,
-//  for backward compatibility, a bare monochromator 2-theta). Two functions
-//  called lorentzPolarization took a descriptor; observations.js called a
-//  third by a different name and passed it K. Aliasing one to the other looks
-//  like the obvious repair and is a trap:
+//  which is a number, and a polarisation DESCRIPTOR, which is an object. Two
+//  functions called lorentzPolarization took a descriptor; observations.js
+//  called a third by a different name and passed it K. A K taken for something
+//  else (a monochromator angle, say) is wrong without a message: K = 0 is
+//  exactly what a NEUTRON pattern needs - an unpolarised beam with no
+//  polarisation factor at all - and read as an angle of zero it would give
+//  K = 1, the correction of an X-ray tube. The error reaches 50% at
+//  2-theta = 90 degrees and varies smoothly with angle, which in a difference
+//  plot is nearly indistinguishable from a temperature factor.
 //
-//      lorentzPolarization(tth, 0)
-//
-//  reads the 0 as a monochromator angle, fails the "> 0" test and falls back
-//  to K = 1. But K = 0 is exactly what a NEUTRON pattern needs - an
-//  unpolarised beam with no polarisation factor at all - so a neutron dataset
-//  would be corrected as though it came off an X-ray tube. The error reaches
-//  50% at 2-theta = 90 degrees and varies smoothly with angle, which in a
-//  difference plot is nearly indistinguishable from a temperature factor.
-//
-//  So the two conventions are kept visibly apart: sharkoPolarizationK()
-//  resolves a descriptor to K, once, and everything downstream takes K.
+//  So the two are kept visibly apart: sharkoPolarizationK() resolves a
+//  descriptor to K, once, and refuses a number; everything downstream takes K.
 // ---------------------------------------------------------------------------
 
 /** Default polarisation model, matching the UI controls. */
@@ -428,18 +423,15 @@ const SHARKO_POLARIZATION_DEFAULTS = Object.freeze({ mode: 'lab', monoTth: 0, po
  *   { K }                        already resolved, used verbatim
  *   { mode, monoTth, polFrac }   'none' -> 0, 'synchrotron' -> (1-f)/f,
  *                                'lab'  -> cos^2(2theta_M), or 1 unmonochromated
- *   a bare number                legacy monochromator 2-theta, in degrees
  *   absent                       1, the unpolarised tube
  *
- * A BARE NUMBER IS A 2-THETA, NEVER A K. That is the historical meaning and
- * changing it silently would rescale every intensity in any caller still using
- * the old two-argument form. Pass { K: value } to supply a ratio.
+ * A number is refused: it could be a ratio or a monochromator angle, and one
+ * taken for the other rescales every intensity. Pass { K: value } or
+ * { monoTth: value }.
  */
 function sharkoPolarizationK(pol) {
-    if (typeof pol === 'number') {
-        return (Number.isFinite(pol) && pol > 0 && pol < 180)
-            ? Math.cos(pol * DEG2RAD) ** 2 : 1;
-    }
+    if (typeof pol === 'number')
+        throw new TypeError('A polarisation is { K } or { mode, monoTth, polFrac }, not a number.');
     if (pol && typeof pol === 'object') {
         if (Number.isFinite(pol.K) && pol.K >= 0) return pol.K;
         const mode = String(pol.mode || SHARKO_POLARIZATION_DEFAULTS.mode).toLowerCase();

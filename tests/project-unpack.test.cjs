@@ -14,10 +14,10 @@ vm.runInContext(read('js/rietveld/rv_project.js'), context, { filename: 'rv_proj
 const { JSZip, RV } = context;
 
 // bytes made inside the context: JSZip there does not recognise a typed array of this realm
-const f64 = values => { const bytes = new Uint8Array(new Float64Array(values).buffer), out = new (vm.runInContext('Uint8Array', context))(bytes.length); out.set(bytes); return out; };
-const i32 = values => { const bytes = new Uint8Array(new Int32Array(values).buffer), out = new (vm.runInContext('Uint8Array', context))(bytes.length); out.set(bytes); return out; };
+const binary = Type => values => { const bytes = new Uint8Array(new Type(values).buffer), out = new (vm.runInContext('Uint8Array', context))(bytes.length); out.set(bytes); return out; };
+const f64 = binary(Float64Array), f32 = binary(Float32Array), i32 = binary(Int32Array);
 async function archive(edit) {
-  const doc = { format: 'powder6-project', version: 5, datasets: [{ name: 'd', dataKey: 'k1' }], extractions: {},
+  const doc = { format: 'powder6-project', version: RV.project.VERSION, datasets: [{ name: 'd', dataKey: 'k1' }], extractions: {},
     observations: [{ key: 'k1', columns: { tth: { path: 'o/tth.f64', length: 3 }, y: { path: 'o/y.f64', length: 3 } } }] };
   const files = { 'o/tth.f64': f64([10, 20, 30]), 'o/y.f64': f64([1, 2, 3]) };
   if (edit) edit(doc, files);
@@ -72,12 +72,13 @@ test('a missing column file is refused',
 test('datasets must be a list',
   rejects(doc => { doc.datasets = {}; }, /Missing project datasets/));
 
-test('one project format is read: another one is refused, and the message says which Powder 6 reads it', async () => {
+test('one project format is read: another one is refused, and the message names the Powder 6 that saved it', async () => {
   const say = async edit => { try { await RV.project.unpack(await archive(edit)); } catch (e) { return e.message; } return 'read'; };
-  assert.equal(await say(doc => { doc.version = RV.project.VERSION; }), 'read');
-  for (const version of [2, 3, 4])
-    assert.match(await say(doc => { doc.version = version; }), new RegExp('earlier version of Powder 6 \\(project format ' + version + '\\).*Open it with Powder 6 2\\.51\\.1'));
-  assert.match(await say(doc => { doc.version = RV.project.VERSION + 1; }), /later version of Powder 6/);
+  assert.equal(RV.project.VERSION, 6); assert.equal(await say(doc => { doc.version = 6; }), 'read');
+  assert.equal(await say(doc => { doc.version = 5; doc.program = 'Powder 6, 3.0.1 (24 dec 2026)'; }), 'This project was saved by an earlier version of Powder 6 (3.0.1, project format 5), and this version reads format 6 only. Open it with the version that saved it.');
+  assert.match(await say(doc => { doc.version = 7; doc.program = 'Powder 6, 5.2.0'; }), /a later version of Powder 6 \(5\.2\.0, project format 7\)/);
+  // only a version number of the file is repeated
+  for (const program of [undefined, 5, { a: 1 }, 'Powder 6, <b>3.0.1</b>', 'Other, 3.0.1']) assert.match(await say(doc => { doc.version = 4; doc.program = program; }), /an earlier version of Powder 6 \(project format 4\)/);
   assert.match(await say(doc => { doc.version = '5'; }), /format version of this project is not readable/);
   assert.match(await say(doc => { doc.format = 'other'; }), /not a Powder 6 project/);
 });
@@ -113,6 +114,32 @@ test('an extraction without its reflections is refused', refuses(doc => { delete
 test('a precision block whose entries are missing is refused', refuses((doc, files) => { files.q = null; }, /Missing WPPF precision matrix q/));
 test('a precision matrix that claims more values than its entry holds is refused',
   refuses(doc => { const pre = doc.extractions.x1.pre; pre.n = 3; pre.Q.length = 9; }, /Length mismatch of WPPF precision matrix q/));
+// The density map of the charge-flipping solution: 32-bit numbers in an entry of their own, one for each point of its grid.
+function mapped(edit) {
+  return archive((doc, files) => {
+    doc.extractions = { x1: { stamp: 's', det: [], refl: [], pre: null } };
+    doc.solutionState = { cf: { I: 'x1', best: { gridSize: 2 }, structure: { map: { path: 'm', length: 8 } } } };
+    files.m = f32([0, .5, -1, 2, 3, 4, 5, 6]);
+    if (edit) edit(doc, files);
+  });
+}
+test('the density map of a solution is read as 32-bit numbers, on the origin of the group or as the search left it', async () => {
+  const placed = (await RV.project.unpack(await mapped())).solutionState.cf;
+  const left = (await RV.project.unpack(await mapped(doc => { const cf = doc.solutionState.cf; cf.best.map = cf.structure.map; cf.structure = null; }))).solutionState.cf;
+  for (const map of [placed.structure.map, left.best.map]) { assert.equal(map.constructor.name, 'Float32Array'); assert.deepEqual(Array.from(map), [0, .5, -1, 2, 3, 4, 5, 6]); }
+});
+test('a density map that is missing, not an entry, or of another size than its grid is refused', async () => {
+  const bad = (edit, pattern) => assert.rejects(async () => RV.project.unpack(await mapped(edit)), pattern);
+  await bad((doc, files) => { files.m = null; }, /Missing density map m/);
+  await bad((doc, files) => { files.m = f32([1, 2, 3]); }, /Length mismatch of density map m/);
+  await bad(doc => { doc.solutionState.cf.structure.map = [0, 1, 2, 3, 4, 5, 6, 7]; }, /Invalid density map/);
+  for (const gridSize of [3, '2', null]) await bad(doc => { doc.solutionState.cf.best.gridSize = gridSize; }, /does not have the size of its grid/);
+  await bad(doc => { delete doc.solutionState.cf.best; }, /does not have the size of its grid/);
+});
+test('a density map counts against the memory budget', async () => {
+  const bytes = await mapped(), size = (await JSZip.loadAsync(bytes)).file('project.json')._data.uncompressedSize, needed = size * 4 + 2 * (2 * 24 + 32);
+  await assert.rejects(() => limited({ decoded: needed - 1 })(bytes), /reading it takes too much memory/); await limited({ decoded: needed })(bytes);
+});
 test('a precision matrix that is not square is refused',
   refuses((doc, files) => { doc.extractions.x1.pre.Q.length = 2; files.q = f64([1, 2]); }, /precision matrix of WPPF extraction x1 is not square/));
 test('a precision index that names a reflection the extraction does not hold is refused',
