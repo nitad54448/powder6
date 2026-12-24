@@ -7,12 +7,12 @@ const database = json('sg/all.json'), tables = { xray: json('scatters/xray_wk199
 
 function app() {
   const handlers = {}, dom = {}, storage = new Map(), workers = [], toasts = [], files = [];
-  let stamps = 0;
+  let stamps = 0, panel = () => null;
   const c = vm.createContext({
     console: { log() {}, warn() {}, error() {} }, TextDecoder, TextEncoder, performance, setTimeout, clearTimeout, setImmediate, clearImmediate, navigator: { hardwareConcurrency: 2 },
     localStorage: { getItem: k => storage.get(k) || null, setItem: (k, v) => storage.set(k, v) },
     // one element: the one on which RV.solve listens to the clicks and changes of the page
-    document: { getElementById: () => null, querySelectorAll: () => [], querySelector: s => s === '#work' ? { addEventListener: (type, fn) => { (dom[type] = dom[type] || []).push(fn); } } : null },
+    document: { getElementById: id => panel(id), querySelectorAll: () => [], querySelector: s => s === '#work' ? { addEventListener: (type, fn) => { (dom[type] = dom[type] || []).push(fn); } } : null },
     // fits run without a worker; a structure search gets one that keeps what it is sent
     Worker: function (url) {
       if (!/charge_flipping|wyckoff/.test(url)) throw new Error('no worker');
@@ -36,6 +36,9 @@ function app() {
   const RV = c.RV, St = RV.state;
   St.S.sgReady = true;
   St.setTables(tables);
+  // History listens to the events as in the page; its panel is there while it starts, then only the line of its size
+  const part = { setAttribute() {}, addEventListener() {}, querySelector: () => part }, size = {};
+  panel = () => part; RV.fitHistory.init(); panel = id => id === 'fit-history-size' ? size : null;
   RV.solve.init();
   // an event of the structure panels, in the results of a kind (cf, wy) when one is given
   function event(type, attrs, kind) {
@@ -360,7 +363,7 @@ test('the density map is saved when it is asked for, as 32-bit numbers in an ent
   const c = app(); await open(c, await b.RV.project.pack({ density: true })); shown = c.solve.cfDensityData(); assert.equal(shown.aligned, false); same(shown.map, wave(.3)(N ** 3));
 });
 test('lower History limits leave the run of the live solution, also after an undo and in an opened project', async () => {
-  const a = await fitted(), { RV, St, S, solve, history } = a, runs = (b, kind) => Array.from(b.history.list('wppf', kind), r => r.id), limits = (count, MB) => { St.setSetting('historyCount', count); St.setSetting('historyMB', MB); history.prune(); };
+  const a = await fitted(), { RV, St, S, solve, history } = a, runs = (b, kind) => Array.from(b.history.list('wppf', kind), r => r.id), limits = (count, MB) => { St.setSetting('historyCount', count); St.setSetting('historyMB', MB); };
   const [A, B, C, D] = [.1, .2, .3, .4].map(R => flip(a, R).id);
   history.restore(B); limits(1, 100); assert.deepEqual(runs(a, 'cf'), [B, D], 'the live solution and the last run stay'); assert.equal(solve.sourceRun('cf').id, B);
   const b = app(); await open(b, await RV.project.pack()); assert.deepEqual(runs(b, 'cf'), [B, D]); assert.equal(b.solve.sourceRun('cf').id, B);
@@ -369,6 +372,8 @@ test('lower History limits leave the run of the live solution, also after an und
   // the undo of Set brings back the run that is live then, and the limits apply to the others
   limits(20, 100); const F = flip(a, .6).id; history.restore(E); history.restore(D); limits(1, 100); assert.deepEqual(runs(a, 'cf'), [D, F]);
   RV.history.undo(); assert.equal(solve.sourceRun('cf')?.id, E); assert.deepEqual(runs(a, 'cf'), [E, F]);
+  // Reset settings brings back limits too
+  limits(20, 1000); const G = flip(a, .7).id; history.restore(E); for (const id of [E, F, G]) history.find(id).bytes = 60e6; St.setSetting('historyMB', 900); assert.deepEqual(runs(a, 'cf'), [E, F, G]); St.resetSettings(); assert.deepEqual(runs(a, 'cf'), [E, G]);
 });
 test('a project with an extraction of no determined intensity is opened again', async () => {
   const a = await fitted(), b = app(), I = a.sv.ints;

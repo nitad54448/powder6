@@ -138,6 +138,16 @@
     record('the report of a solution without a run has the tables of its own dataset');
     w.URL.createObjectURL=link;w.HTMLAnchorElement.prototype.click=click;
 
+    // 14. the run of the solution to work on stays in History, also in an opened project and after an undo
+    St.selectIds([ds.id]);St.setSetting('historyCount',20);q('#tab-structure').click();await ready('before the last check');
+    const [X,Y,Z]=[await run(.31,[.1,.2,.3]),await run(.32,[.2,.3,.4]),await run(.33,[.3,.4,.5])].map(r=>r.id),held=()=>RV.fitHistory.list('wppf','cf').map(r=>r.id).join(),live=()=>(RV.fitHistory.find(RV.solve.state.cf.historyId)||{}).id;
+    RV.fitHistory.restore(X);St.setSetting('historyCount',1);check(held()===[X,Z].join() && live()===X,'Lower limits removed the run of the live solution: '+held());
+    await RV.cmd.openProject(await RV.project.unpack(await RV.project.pack()));await frame();
+    check(held()===[X,Z].join() && live()===X,'Opening the project removed the run of its live solution: '+held());
+    RV.fitHistory.restore(Z);St.setSetting('historyCount',2);St.setSetting('historyCount',1);check(held()===Z,'The limits do not apply: '+held());
+    RV.history.undo();await frame();check(held()===[X,Z].join() && live()===X,'The undo of Set removed the run of the solution that it brought back: '+held());
+    record('the History limits never remove the run of the live solution');
+
     w.Worker=Orig;check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',pass:false,error:String(e && e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

@@ -2,6 +2,13 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 4.0.1 - 24 December 2026
+
+A correction to 4.0.0. The project format is the same.
+
+1. **Limits of History.** Point 4 of 4.0.0 was not complete. When a project was opened, or Ctrl+Z undid a Set, the limits were also applied in the middle of that step, before the right solution was in place. The run of the solution you work on could then still be removed from History, and saving the project again made that permanent. The limits are now applied only when they change in Settings, by Reset settings, when a run is added or loses its Keep mark, and after a whole undo.
+2. **Validation.** The Node test of these limits did not start the part of History that listens to Settings, so it passed on 4.0.0. It now does, and fails there. The page `structure-runs` checks the same in the browser.
+
 ## 4.0.0 - 24 December 2026
 
 The three points that 3.0.1 left open: the density map in projects, the space-group test after Ctrl+Z, and the limits of History. The project format becomes 6 and no older format is read, which makes this a MAJOR release.

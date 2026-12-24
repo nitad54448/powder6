@@ -163,7 +163,7 @@ RV.state = (function () {
   function restoreRefinementOptions(options) {
     REFINEMENT_KEYS.forEach(function (k) { if (options && validSetting(k, options[k])) S.settings[k] = options[k]; });
   }
-  function resetSettings() { var next = defaults(); next.inst.bkgType=backgroundType(); setSetting('weight',next.weight); S.settings = next; store('settings', S.settings); RV.bus.emit('settings', '*'); }
+  function resetSettings() { var next = defaults(); next.inst.bkgType=backgroundType(); setSetting('weight',next.weight); S.settings = next; store('settings', S.settings); RV.bus.emit('settings', '*'); if (RV.fitHistory) RV.fitHistory.applyLimits(); }
 
   // ---------------------------------------------------------------- scattering factors
   // tables from loadScatteringTables() (scatterers.js); labels are matched without regard to case

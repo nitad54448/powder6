@@ -63,7 +63,7 @@ RV.fitHistory = (function () {
     if(drop.size)records=records.filter(function(r){return !drop.has(r);});
     gc();
   }
-  // The limits applied again: they changed in Settings, or an undo brought runs back. True when runs went.
+  // The limits applied again: they changed in Settings (one of them, or all by Reset settings), or an undo brought runs back. True when runs went.
   function applyLimits(){var n=records.length;prune();if(records.length===n)return false;RV.bus.emit('fitHistory');return true;}
   function find(id){return records.find(function(r){return r.id===id;}) || null;}
   function list(m,kind){return records.filter(function(r){return (!m || r.method===m) && (!kind || r.kind===kind);});}
@@ -362,8 +362,9 @@ RV.fitHistory = (function () {
       }catch(x){RV.ui.toast(x.message,'warn');}
     });
     RV.bus.on('fitHistory',render);RV.bus.on('tab',function(t){if(t==='history')render();});
-    // '*': all of them, as Reset settings gives them. A run that goes may be the one that Results shows.
-    RV.bus.on('settings',function(k){if(k!=='historyMB' && k!=='historyCount' && k!=='*')return;if(!applyLimits())renderUsage();});
+    // '*' only says that any setting may be another one. It also comes in the middle of an undo and of opening a project,
+    // when the live solution is not yet the right one, so the limits are not applied then.
+    RV.bus.on('settings',function(k){var limit=k==='historyMB' || k==='historyCount';if((limit || k==='*') && !(limit && applyLimits()))renderUsage();});
   }
   return {begin:begin,complete:complete,solution:solution,latest:latest,find:find,list:list,keep:keep,inspect:inspect,restore:restore,withResult:withResult,viewing:function(){return busyView;},changed:changed,usage:usage,prune:prune,applyLimits:applyLimits,exportData:exportData,undoSnapshot:undoSnapshot,undoTo:undoTo,importData:importData,validate:validate,validExtraction:validExtraction,validSolution:validSolution,solutionCopy:solutionCopy,observations:function(){S.datasets.forEach(observation);return data;},init:init,render:render,phaseDoc:phaseDoc,runReport:runReport,saveReport:saveReport,saveHistory:saveHistory,remove:remove};
 })();
