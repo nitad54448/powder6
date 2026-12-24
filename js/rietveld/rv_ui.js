@@ -6,7 +6,7 @@
  *  'settings', 'theme', 'tab', 'tables', 'shared'.
  */
 var RV = window.RV || (window.RV = {});
-RV.version = '3.0.0 (23 dec 2026)';
+RV.version = '3.0.1 (24 dec 2026)';
 
 RV.bus = (function () {
   'use strict';
@@ -198,7 +198,8 @@ RV.ui = (function () {
     function two(n) { return (n < 10 ? '0' : '') + n; }
     return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
   }
-  // snap: the restore point taken before the action this line reports (a "Restore before" button, RV.history)
+  // merge: lines of one burst of small edits replace each other; snap: a restore point was taken since the last message
+  // (RV.history), so this line is of a new action and stands by itself
   function log(msg, kind, snap, merge) {
     var list = $('#log-list');
     if (!list) return;
@@ -214,8 +215,7 @@ RV.ui = (function () {
     if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
     var li = h('li', { class: kind || 'info' });
     if (merge) li.setAttribute('data-merge', merge);
-    li.innerHTML = '<time>' + now.toLocaleTimeString() + '</time><span>' + esc(msg) + '</span>' +
-      '';
+    li.innerHTML = '<time>' + now.toLocaleTimeString() + '</time><span>' + esc(msg) + '</span>';
     list.insertBefore(li, list.firstChild);
     while (list.children.length > 500) list.removeChild(list.lastChild);
   }
@@ -315,8 +315,8 @@ RV.ui = (function () {
     // Released late: a large file can still be being handed to the download manager after a few seconds.
     setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
   }
-  /* Where a file goes. Asked first, while the click that started the save still counts (the browser's Save As
-     needs one), so that a long preparation can follow:
+  /* Where a file goes. The browser's Save As needs a click of the last few seconds, and it empties an existing file as
+     soon as it is chosen: what is written is ready before this is asked.
        { handle, name }          Save As: the user chose the name and the folder
        { name, download: true }  no Save As here: a download to the browser's folder
        null                      cancelled

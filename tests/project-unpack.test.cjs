@@ -122,6 +122,14 @@ test('an extraction without a precision block is read as such', async () => {
   assert.equal(doc.solutionState.ints.pre, null);
 });
 
+test('an extraction in which no intensity was determined is read, with an empty matrix', async () => {
+  const none = (doc, files) => { Object.assign(doc.extractions.x1.pre, { n: 0, available: 0, Q: { path: 'q', length: 0 }, index: { path: 'ix', length: 0 } }); files.q = f64([]); files.ix = i32([]); };
+  const pre = (await RV.project.unpack(await extraction(none))).solutionState.ints.pre;
+  assert.equal(pre.n, 0); assert.equal(pre.Q.length, 0); assert.equal(pre.index.length, 0);
+});
+test('an empty entry does not stand for a precision matrix that has values',
+  refuses((doc, files) => { files.q = f64([]); }, /Length mismatch of WPPF precision matrix q/));
+
 // Small limits exercise actual ZIP metadata and decoding without huge fixtures.
 function limited(overrides) {
   const sandbox=vm.createContext({console,TextDecoder,TextEncoder,setTimeout,clearTimeout,setImmediate,clearImmediate,RV:{state:{S:{}}}});

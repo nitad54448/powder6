@@ -837,11 +837,30 @@ RV.phasesTab = (function () {
     try { model = symmetryModel(ph, { source: v.source }); } catch (e) { ui.toast(e.message, 'warn'); return; }
     var names = modelNames(ph, v);
     if (!names.length) { ui.toast('Nothing to take.', 'info'); return; }
+    var before = Object.assign({}, ph.v), next = Object.assign({}, ph.v), left = { moved: [], all: [] };
+    names.forEach(function (n) { if (Number.isFinite(model.values[n])) next[n] = model.values[n]; });
+    if (!St.cellOf(ph, next)) { ui.toast(model.name + ' has no valid cell. The starting model of ' + ph.name + ' was not changed.', 'warn'); return; }
     RV.history.take('starting model of ' + ph.name + ' from ' + model.name);
-    names.forEach(function (n) { if (Number.isFinite(model.values[n])) ph.v[n] = model.values[n]; });
-    if (v.atoms) St.syncTemplate(ph);
+    Object.assign(ph.v, next);
+    if (v.atoms) {
+      left = leftSite(ph);
+      left.all.forEach(function (label) { ['x', 'y', 'z'].forEach(function (c) { var n = ph.key + '.' + label + '.' + c; ph.v[n] = before[n]; }); });
+      St.syncTemplate(ph);
+    }
     RV.bus.emit('params', {});
-    ui.toast('The starting model of ' + ph.name + ' now has the ' + [v.cell ? 'cell' : '', v.atoms ? 'atoms' : ''].filter(Boolean).join(' and ') + ' of ' + model.name + '.', 'ok');
+    ui.toast('The starting model of ' + ph.name + ' now has the ' + [v.cell ? 'cell' : '', v.atoms ? 'atoms' : ''].filter(Boolean).join(' and ') + ' of ' + model.name + '.' + (left.all.length ? ' The coordinates of ' + left.all.join(', ') +
+      ' were not taken: ' + left.moved.join(', ') + (left.moved.length === 1 ? ' has' : ' have') + ' come onto a symmetry element, which is another site' + (left.all.length > left.moved.length ? ', and the others are tied to ' + (left.moved.length === 1 ? 'it' : 'them') : '') +
+      '. To move an atom there, type its exact position in Phases.' : ''), left.all.length ? 'warn' : 'ok');
+  }
+  /* The atoms whose coordinates in the starting model are no longer those of their site (moved): so close to a symmetry
+     element that a project would read them as being on it, with other atoms per cell and without the coordinates that a
+     constraint of theirs uses. all: with those whose coordinates constraints tie to theirs. */
+  function leftSite(ph) {
+    var cell = St.cellOf(ph, ph.v), moved = ph.atoms.filter(function (at) {
+      return St.siteOf(ph, ['x', 'y', 'z'].map(function (c) { return ph.v[ph.key + '.' + at.label + '.' + c]; }), cell).stab !== at.site.stab;
+    }).map(function (at) { return at.label; }), all = new Set(moved), ties = (ph.constraints || []).filter(function (c) { return c.kind !== 'hold' && 'xyz'.indexOf(c.component) >= 0; });
+    for (var n = -1; n !== all.size;) { n = all.size; ties.forEach(function (c) { if (c.atoms.some(function (l) { return all.has(l); })) c.atoms.forEach(function (l) { all.add(l); }); }); }
+    return { moved: moved, all: Array.from(all) };
   }
 
   function init() {

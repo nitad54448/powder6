@@ -33,6 +33,8 @@ RV.project = (function(){
     var doc=JSON.parse(St.projectJSON([],{metadataOnly:true,extraction:extractionKeys().of}));
     delete doc.saved;
     delete doc.selection;delete doc.focus;delete doc.phaseSelection;
+    // an undo takes a run away but not its number, and may bring the patterns back in another order: neither is an edit
+    if(doc.fitHistory){delete doc.fitHistory.serial;delete doc.fitHistory.observations;}
     doc.solutionState=RV.solve?RV.solve.archiveFingerprint():null;
     return JSON.stringify(doc);
   }
@@ -43,6 +45,8 @@ RV.project = (function(){
   }
   // saved as the first; both are opened
   var EXTENSIONS=['.project','.archive'];
+  // how long after a click the file dialog can still be opened: the browser gives about 5 s
+  var CLICK_MS=4000;
   function isProjectName(name){return EXTENSIONS.some(function(e){return String(name || '').toLowerCase().slice(-e.length)===e;});}
   // a zip holding project.json, whatever the file is called (a pattern format may be a zip too: it has no project.json)
   async function isProjectArchive(buffer){
@@ -67,7 +71,9 @@ RV.project = (function(){
     return (size.files>LIMITS.files?'too many files ('+size.files+', the limit is '+LIMITS.files+')':'') || over(size.json,LIMITS.json,'project.json is too large') ||
       over(size.total,LIMITS.archive,'its uncompressed size is too large') || over(size.decoded,LIMITS.decoded,'reading it takes too much memory');
   }
-  var ADVICE=' Save it with Compact history, delete runs in History, or divide the datasets between several projects.';
+  var ADVICE=' Save it with Compact history, delete runs in History, lower the automatic history budget in Settings, or divide the datasets between several projects.';
+  // a text longer than the browser can hold is a project too large to save: said so, with the advice
+  function tooLarge(e){return e instanceof RangeError?new Error('it is too large for one file.'+ADVICE):e;}
   // the JSON form of an extraction: a copy without its precision matrix and index, which go into binary entries
   function extractionJSON(I,pre){return Object.assign(JSON.parse(JSON.stringify(Object.assign({},I,{pre:null}),function(k,v){return ArrayBuffer.isView(v)?Array.from(v):v;})),{pre:pre});}
   // everything a project file holds, not yet compressed: {zip, size (see overLimit)}
@@ -101,7 +107,7 @@ RV.project = (function(){
   }
   async function pack(opts){
     opts=opts || {};if(typeof JSZip==='undefined')throw new Error('Project compression library is unavailable.');
-    var made;try{made=compose(opts);}catch(e){throw e instanceof RangeError?new Error('it is too large for one file.'+ADVICE):e;}
+    var made;try{made=compose(opts);}catch(e){throw tooLarge(e);}
     var issue=overLimit(made.size),out;
     if(!issue){
       out=await made.zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:3}},function(p){if(opts.progress)opts.progress(p.percent);});
@@ -110,8 +116,8 @@ RV.project = (function(){
     if(issue)throw new Error('it could not be opened again: '+issue+'.'+ADVICE);
     return out;
   }
-  // Advisory only: JSZip's per-entry header record.
-  function declaredSize(entry){var d=entry && entry._data;return d && Number.isFinite(d.uncompressedSize)?d.uncompressedSize:null;}
+  // Advisory only: JSZip's per-entry header record. An empty entry has none: JSZip holds a promise of its content instead.
+  function declaredSize(entry){var d=entry && entry._data;return !d?null:Number.isFinite(d.uncompressedSize)?d.uncompressedSize:typeof d.then==='function'?0:null;}
   function refuse(size){var issue=overLimit(size);if(issue)throw new Error('This project is too large to open: '+issue+'.');}
   async function unpack(buffer){
     if(typeof JSZip==='undefined')throw new Error('Project compression library is unavailable.');
@@ -169,8 +175,9 @@ RV.project = (function(){
     if(sol.ints!=null)link(sol,'ints');
     return doc;
   }
-  /* Ask what to keep, then WHERE (Save As, while the click still counts), then compress and write. Every way out
-     says what happened: refused while busy, cancelled, saved (name and size), or failed and why. */
+  /* Ask what to keep, make the whole file in memory, then ask WHERE and write. The browser empties an existing file as
+     soon as it is chosen, so nothing that can fail comes between the choice and the write but the write itself. Every way
+     out says what happened: refused while busy, cancelled, saved (name and size), or failed and why. */
   async function save(){
     var ui=RV.ui;
     if(S.busy){ui.toast('A calculation is running: wait for it to finish, or press Stop, then save the project again.','warn');return;}
@@ -179,29 +186,36 @@ RV.project = (function(){
     // the first moments of a session from being compared against a document they had not reached: without it the
     // project looked modified the moment it was written (beforeunload warned with nothing edited).
     if(RV.cmd && RV.cmd.defaultPresetsReady)await RV.cmd.defaultPresetsReady();
+    if(RV.solve && RV.solve.gpuReady)await RV.solve.gpuReady();   // it sets the number of particles of the Wyckoff search
     RV.fitHistory.observations();var storage=RV.fitHistory.usage(),hasPicker=typeof window.showSaveFilePicker==='function' && window.isSecureContext!==false;
-    var choice=await ui.prompt('Save project',[{key:'compact',label:'Compact history',type:'checkbox',value:false,hint:'Keep the latest fit of each method and all records marked Keep. Otherwise save every retained record.'},{key:'density',label:'Include CF density maps',type:'checkbox',value:false,hint:'Atomic candidates and source information are always saved; density grids can be large.'}],
+    var choice=await ui.prompt('Save project',[{key:'compact',label:'Compact history',type:'checkbox',value:false,hint:'Keep the current fit of each method and every run marked Keep. Otherwise save every run in History.'},{key:'density',label:'Include CF density maps',type:'checkbox',value:false,hint:'Atomic candidates and source information are always saved; density grids can be large.'}],
       hasPicker?'Choose file…':'Save',
       'Observations: '+(storage.observations/1000000).toFixed(2)+' MB, stored once. Calculation history: '+(storage.history/1000000).toFixed(2)+' MB before compression. '+
       (hasPicker?'Next, choose the file name and folder.':'The file goes to your browser’s download folder (to choose it each time, enable “Ask where to save each file” in the browser’s download settings).'));
     if(!choice)return;
-    var target;
+    if(S.busy){ui.toast('A calculation started meanwhile: the project was not saved. Save again when it ends.','warn');return;}
+    function failed(x,file){ui.toast('The project could not be saved: '+String(x && x.message || x).replace(/\.$/,'')+'.'+file,'err');}
+    var clicked=Date.now(),saving,output,target;
+    St.setBusy(true,'Compressing project…');
+    try{
+      try{saving=snapshot();}catch(e){throw tooLarge(e);}
+      output=await pack({compact:choice.compact,density:choice.density,progress:function(p){ui.progress(p,100,'Compressing '+p.toFixed(0)+'%');}});
+    }catch(x){failed(x,hasPicker?' No file was changed.':' Nothing was downloaded.');return;}
+    finally{St.setBusy(false);ui.progress(0,0);}
+    var size=(output.byteLength/1000000).toFixed(2)+' MB';
+    // The browser opens its file dialog for a few seconds after a click only: a project that took longer asks for another.
+    if(hasPicker && Date.now()-clicked>CLICK_MS && !await ui.confirm('The project is ready ('+size+'). Choose the file name and folder.','Choose file…',false,'Save project')){ui.toast('Project not saved (cancelled).','info');return;}
     try{target=await ui.chooseSaveTarget('powder6_'+ui.fileStamp()+EXTENSIONS[0],'application/zip',{title:'Save project',description:'Powder 6 project',pickerId:'powder6-project',askName:false});}
     catch(x){ui.toast('The project was not saved: the browser refused the file ('+(x && x.message || x)+').','err');return;}
     if(!target){ui.toast('Project not saved (cancelled).','info');return;}
-    if(S.busy){ui.toast('A calculation started meanwhile: the project was not saved. Save again when it ends.','warn');return;}
-    St.setBusy(true,'Compressing project…');
-    var writing=false;
+    if(target.handle)markSaved(null);   // the chosen file is empty until it is written: until then nothing is saved
+    ui.progress(0,-1,'Writing '+target.name+'…');
     try{
-      var savingSnapshot=snapshot();
-      var output=await pack({compact:choice.compact,density:choice.density,progress:function(p){ui.progress(p,100,'Saving '+p.toFixed(0)+'%');}});
-      writing=true;await ui.writeSaveTarget(target,output,'application/zip');
-      markSaved(savingSnapshot);
-      var size=(output.byteLength/1000000).toFixed(2)+' MB';
+      await ui.writeSaveTarget(target,output,'application/zip');
+      markSaved(saving);
       ui.toast(target.download?'Saved project '+target.name+' ('+size+') to your browser’s download folder. If it is not there, look for a blocked-download notice next to the address bar.':'Saved project as '+target.name+' ('+size+').','ok');
-    }catch(x){
-      ui.toast('The project could not be saved: '+String(x && x.message || x).replace(/\.$/,'')+'.'+(!target.handle?' Nothing was downloaded.':writing?' The file '+target.name+' may have been left empty; save again.':' Nothing was written to '+target.name+'.'),'err');
-    }finally{St.setBusy(false);ui.progress(0,0);}
+    }catch(x){failed(x,target.handle?' The file '+target.name+' may have been left empty; save again.':' Nothing was downloaded.');}
+    finally{ui.progress(0,0);}
   }
   return {FORMAT:FORMAT,VERSION:VERSION,formatIssue:formatIssue,extractionKeys:extractionKeys,pack:pack,unpack:unpack,save:save,markSaved:markSaved,hasUnsavedChanges:hasUnsavedChanges,binary:binary,values:values,EXTENSIONS:EXTENSIONS,isProjectName:isProjectName,isProjectArchive:isProjectArchive};
 })();

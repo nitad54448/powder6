@@ -23,17 +23,18 @@
     await RV.cmd.fit();q('#tab-structure').click();await frame();
     change(q('#sv-formula-cf'),'Si');change(q('#sv-cf-trials'),'1');await frame();
 
-    const Orig=w.Worker;let flip=null;
+    const Orig=w.Worker;let flip=null,grid=null;
     w.Worker=function(url){if(!String(url).includes('charge_flipping_worker'))return new Orig(url);return flip={jobs:[],terminate(){},postMessage(job){this.jobs.push(job);}};};
     async function start(){q('#sv-cf-run').click();await frame();check(RV.solve.state.cfRun,'Charge flipping did not start: '+status());}
     // the map of a run: one atom at the given position, a curve of its own
     function map(R,at){
       const {gridSize:N,cell,symLambda,weakFraction}=flip.jobs[0],m=new w.Float32Array(N**3);
       for(let z=0,i=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++,i++){const d=[x,y,z].map((v,k)=>{const u=v/N-at[k];return u-Math.round(u);});m[i]=Math.exp(-(d[0]**2+d[1]**2+d[2]**2)/.004);}
-      flip.onmessage({data:{type:'cf-result',results:{bestR:R,bestIter:9,rHistory:Array.from({length:40},(_,i)=>R+(1-R)*Math.exp(-i*R*4)),gridSize:N,cell,symLambda,weakFraction,backend:'cpu',map:m}}});
+      grid=m;flip.onmessage({data:{type:'cf-result',results:{bestR:R,bestIter:9,rHistory:Array.from({length:40},(_,i)=>R+(1-R)*Math.exp(-i*R*4)),gridSize:N,cell,symLambda,weakFraction,backend:'cpu',map:m}}});
     }
-    function placed(at){flip.onmessage({data:{type:'cf-structure',results:{sites:[{rank:1,x:at[0],y:at[1],z:at[2],height:10,relative:1,charge:10,chargeRel:1}],symmetryCorrelation:.98,hand:1,rawPeakCount:1}}});}
-    async function run(R,at){await start();map(R,at);placed(at);await frame();const r=RV.fitHistory.list('wppf','cf').pop();check(r.solution.best.bestR===R,'The run was not recorded: '+status());return r;}
+    // aligned: with the map on the origin of the space group, the one that sites are drawn on
+    function placed(at,aligned){flip.onmessage({data:{type:'cf-structure',results:{...(aligned && {map:grid.slice()}),sites:[{rank:1,x:at[0],y:at[1],z:at[2],height:10,relative:1,charge:10,chargeRel:1}],symmetryCorrelation:.98,hand:1,rawPeakCount:1}}});}
+    async function run(R,at,aligned){await start();map(R,at);placed(at,aligned);await frame();const r=RV.fitHistory.list('wppf','cf').pop();check(r.solution.best.bestR===R,'The run was not recorded: '+status());return r;}
     const report=()=>RV.solve.reportSelected(),curve=()=>q('#sv-cf-spark').toDataURL(),shown=()=>text('#sv-cf-out dl dd'),picker=()=>q('#structure-run-select');
 
     // 1. a run and its two pictures
@@ -90,6 +91,52 @@
     RV.ui.confirm=async()=>true;await RV.cmd.openProject(await RV.project.unpack(file));await frame();
     check(/Opened a project/.test(status()) && picker().value==='latest' && /^0\.3200/.test(shown()) && RV.fitHistory.find(A.id),'The run chosen in the project before is still chosen: '+picker().value+' / '+shown());
     record('a project opens with its latest solution shown');
+
+    // 8. an undo brings back a fit whose intensities were prepared before: they are prepared again, however often
+    const ready=async when=>{for(let i=0;i<150 && (S.busy || q('#sv-cf-run').disabled);i++)await wait(20);check(RV.solve.state.ints && !q('#sv-cf-run').disabled,'The structure searches stay unavailable '+when+': '+q('#sv-cf-run').title);};
+    q('#tab-structure').click();await ready('after opening the project');
+    for(const when of ['after an undo','after a second undo','after a third undo']){await RV.cmd.fit();await frame();RV.cmd.undo();await frame();await ready(when);}
+    record('the structure searches are available again after every undo of a fit');
+
+    // 9. Set makes a run of History the solution to work on: what is chosen then is saved with the project, and the report
+    // from Plots has its picture (the 3D view stays drawn while the Structure commands are closed). An undo brings back the
+    // solution before it
+    const use=()=>q('#sv-cf-sites [data-cfuse]'),note=()=>/Press Set on the run in History/.test(text('#sv-cf-sites'));
+    let pdf=null;const link=w.URL.createObjectURL;w.URL.createObjectURL=b=>{pdf=b;return link.call(w.URL,b);};w.HTMLAnchorElement.prototype.click=function(){if(!this.download)click.call(this);};
+    const pictures=async()=>{pdf=null;RV.pdf.report();return (new TextDecoder('latin1').decode(await pdf.arrayBuffer()).match(/\/Subtype\s*\/Image/g) || []).length;};
+    await run(.15,[.3,.3,.6]);RV.layout.structureResult('cf');q('#tab-datasets').click();await frame();
+    check(!note(),'The latest solution is presented as a run of History');change(picker(),B.id);await frame();check(note(),'Nothing says that a choice on a run of History is not saved');
+    q('#tab-history').click();q('[data-history-method="wppf"]').click();change(q('[data-history-run]'),A.id);q('[data-history-set="'+A.id+'"]').click();await frame();
+    check(/^0\.1100/.test(shown()),'Set does not show its run: '+shown());
+    RV.project.markSaved();use().click();await frame();check(RV.project.hasUnsavedChanges(),'A site unticked after Set is not saved with the project');use().click();await frame();
+    check(picker().value==='latest' && !note(),'After Set the run is still a run of History: '+picker().value);
+    q('#tab-pattern').click();await frame();const drawn=await pictures();check(drawn===2,'The report from Plots needs the pattern and the structure; pictures: '+drawn);
+    RV.cmd.undo();await frame();RV.layout.structureResult('cf');await frame();
+    check(picker().value==='latest' && /^0\.1500/.test(shown()),'The undo of Set did not bring back the solution before it: '+shown());
+    record('Set makes a run the solution to work on, with its choices and pictures; an undo brings back the one before');
+
+    // 10. the pictures follow the ticks, also while their block is closed, and the cell
+    q('#tab-structure').click();await ready('after the undo of Set');await run(.19,[.2,.6,.4],true);RV.layout.structureResult('cf');await block('cf-struct',true);await block('cf-density',true);
+    const full=report();use().click();await frame();check(report().densityImage && report().densityImage.url!==full.densityImage.url,'The density still marks a site that was unticked');use().click();await frame();
+    await block('cf-density',false);use().click();await frame();check(!report().densityImage,'The report has the density picture from before the site was unticked');
+    q('#tab-structure').click();await run(.21,[.25,.35,.45]);RV.layout.structureResult('cf');await frame();const small=report().image.url;
+    St.setParam(S.phases[0].key+'.a',4.9,[S.datasets[0]]);await RV.cmd.fit();q('#tab-structure').click();await ready('after a fit in another cell');await run(.21,[.25,.35,.45]);RV.layout.structureResult('cf');await frame();
+    check(RV.solve.state.cf.I.cell.a===4.9 && report().image.url!==small,'The same sites in another cell show the structure drawn before');
+    record('the pictures of a solution follow its ticks and its cell');
+
+    // 11. lower limits in Settings remove runs at once, also the one that is shown
+    change(picker(),A.id);await frame();check(/^0\.1100/.test(shown()),'The run chosen is not shown: '+shown());St.setSetting('historyCount',1);await frame();
+    check(!RV.fitHistory.find(A.id) && RV.fitHistory.list('wppf','cf').length===1 && picker().value==='latest' && /^0\.2100/.test(shown()),'A run that is no longer in History is still shown: '+picker().value+' / '+shown());
+    record('a run that the History limits remove is no longer shown');
+
+    // 12. the report of a solution whose run was deleted has the tables of its own dataset, whatever is selected
+    const other=St.insertDatasets([St.makeDataset({name:'Other pattern',tth:[10,20,30],y:[1,2,1]})],{estimate:false})[0],tables=RV.results.reportText;let reported=[];
+    await RV.fitHistory.remove(RV.fitHistory.list('wppf','cf')[0].id);RV.layout.structureResult('cf');St.selectIds([other.id]);await frame();
+    check(/^0\.2100/.test(shown()) && RV.cmd.why('report')==='','The solution of a deleted run is not shown, or has no report: '+shown()+' '+RV.cmd.why('report'));
+    RV.results.reportText=function(list){reported=reported.concat(list.map(d=>d.name));return tables.apply(this,arguments);};RV.pdf.report();RV.results.reportText=tables;
+    check(reported.join()==='Controlled pattern' && /saved as PDF/.test(status()),'The report has the tables of '+reported+': '+status());
+    record('the report of a solution without a run has the tables of its own dataset');
+    w.URL.createObjectURL=link;w.HTMLAnchorElement.prototype.click=click;
 
     w.Worker=Orig;check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

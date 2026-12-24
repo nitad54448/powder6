@@ -40,6 +40,13 @@
     check(q('#dataset-detail').getAttribute('aria-labelledby')==='dataset-editor-name','Dataset editor has no visible accessible heading');
     check(q('#dataset-tabs').hidden && !q('#dataset-values h1'),'Repeated dataset headings returned');
     record('Selected dataset accordions activate the correct editor without duplicate titles');
+    // The command help opens the documentation in a tab without access to this page; only a tab that did not open is said.
+    // As in the browser: asked for 'noopener', open() returns null also for a tab that opened
+    const nativeOpen=w.open,said=()=>q('#status-msg').textContent;let tab=null;
+    w.open=(url,name,features)=>{tab={url,opener:w};return /noopener/.test(features || '')?null:tab;};RV.cmd.runCommand('help');
+    check(tab && /documentation/.test(tab.url) && tab.opener===null && !/did not open/.test(said()),'The help command: '+said()+' '+(tab && tab.opener===null));
+    w.open=()=>null;RV.cmd.runCommand('help');check(/did not open/.test(said()),'A blocked documentation tab is not said: '+said());w.open=nativeOpen;
+    record('The help command opens the documentation, and says so only when it could not');
     // A question mark explains what a block opens, so it is part of the open block: closed, the heading is just a title.
     const limits=q('#dataset-limits-group'),helpIcon=limits && limits.querySelector('summary .acc-help');
     check(helpIcon,'An accordion title lost its question-mark icon');

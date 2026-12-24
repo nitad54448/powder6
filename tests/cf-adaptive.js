@@ -41,13 +41,14 @@
     w.Worker=function(url,options){const worker=new OriginalWorker(url,options);if(String(url).includes('charge_flipping_worker')){const post=worker.postMessage.bind(worker);worker.postMessage=function(job,transfer){if(job.type==='run-charge-flipping'){jobs.push(job);if(failNext){failNext=false;return post({type:'deliberately-invalid-test-message'});}}if(job.type==='compare-cf-maps' && stopOnCompare){stopOnCompare=false;setTimeout(()=>RV.solve.stop(),0);}return post(job,transfer);};}return worker;};restoreWorker=()=>{w.Worker=OriginalWorker;};
     const model=()=>JSON.stringify({phases:S.phases.map(RV.fitHistory.phaseDoc),datasets:S.datasets.map(d=>({id:d.id,p:d.p,fit:d.fit,inst:d.inst}))}),before=model(),raw=JSON.stringify(I.det);
     async function run(){const count=RV.fitHistory.list('wppf','cf').length;q('#sv-cf-run').click();const until=Date.now()+60000;while(S.busy || RV.fitHistory.list('wppf','cf').length===count){if(Date.now()>until)throw Error('Adaptive CF timed out');await wait(20);}await frame();return RV.solve.state.cf;}
+    const print=RV.solve.archiveFingerprint();RV.project.markSaved();check(!RV.project.hasUnsavedChanges(),'The project is not saved before the search');
     let result=await run();
     check(result && result.search && result.search.trials.length===6 && Number.isFinite(result.best.bestR),'Adaptive CF did not complete six actual starts');
     check(jobs.length===6 && jobs.every(j=>j.overlapFwhmFraction===.5 && j.weakGrouping==='cluster' && j.hklList.length===I.det.length),'Adaptive jobs changed the reflection set or grouping policy across starts');
     check(new Set(jobs.map(j=>j.seed)).size===2 && new Set(jobs.map(j=>j.thresholdSigma)).size===3,'Settings were not compared with repeated independent seeds');
     check(model()===before && JSON.stringify(I.det)===raw,'Adaptive CF changed the fitted model or measured intensities');
     // the saved-state fingerprint must see a new solution: it answers "did the archive change?" without copying it
-    check(RV.project.hasUnsavedChanges(),'A completed charge-flipping result did not mark the project as modified');
+    check(RV.solve.archiveFingerprint()!==print && RV.project.hasUnsavedChanges(),'A completed charge-flipping result did not mark the project as modified');
     record('actual CF workers execute the previewed settings with paired seeds and unchanged observations',{backend:result.best.backend,bestR:result.best.bestR});
     // the run's own seed: drawn when the field is blank, reported, and the source of every start's seed
     check(Number.isSafeInteger(result.seed) && result.seed>=0 && result.seed<=4294967295 && result.search.seed===result.seed,'The CF run did not record the seed its starts came from: '+result.seed+' / '+(result.search && result.search.seed));

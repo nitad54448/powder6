@@ -41,7 +41,12 @@
     // the viewer
     q('#tab-structure-results').click && q('#tab-structure-results').click();await frame();await wait(200);
     check(/Fourier|Difference/.test(q('#sv-fo-note').textContent) || /Map display/.test(q('#sv-fo-note').textContent),'The viewer wrote no note: '+q('#sv-fo-note').textContent);
-    record('the map is shown in Results → Structure',{note:q('#sv-fo-note').textContent.slice(0,120)});
+    // a charge-flipping run that ends without a map has no density to show, and leaves the one on screen alone
+    const viewer=()=>w.Density3D._three || w.Density3D._software,live=viewer(),Native=w.Worker;
+    w.Worker=function(url,options){return String(url).includes('charge_flipping_worker')?{postMessage(){},terminate(){}}:new Native(url,options);};
+    q('#sv-cf-run').click();await frame();check(live && sv.cfRun,'No viewer, or charge flipping did not start: '+q('#status-msg').textContent);RV.solve.stop();await frame();w.Worker=Native;
+    check(sv.cf.error && RV.layout.structureKind()==='fo' && viewer()===live,'A charge-flipping run without a map removed the Fourier map from the screen');
+    record('the map is shown in Results → Structure, and stays there when a charge-flipping run ends without a map',{note:q('#sv-fo-note').textContent.slice(0,120)});
 
     // observed map and a coarser resolution
     RV.fourier.state.opts.type='obs';RV.fourier.state.opts.dmin='1.2';RV.fourier.run();await frame();

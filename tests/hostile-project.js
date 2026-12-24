@@ -89,7 +89,8 @@
         q('#tab-'+tab).click();St.selectPhase('p1');q('[data-inspect-dataset="'+ds.id+'"]').click();await unfold();
         for(const b of buttons){const e=all('#work '+b).find(shown);if(!e)continue;e.click();await frame();if(q('#dlg').open){opened++;q('#dlg').oncancel({preventDefault(){}});await frame();}}
       }
-      for(const kind of ['cf','wy']){const asked=RV.solve.exportTo(kind);await frame();if(q('#dlg').open){opened++;q('#dlg').oncancel({preventDefault(){}});}await asked;}
+      // the altered formula of the page is refused for charge flipping; a Wyckoff solution has its own
+      for(const kind of ['cf','wy']){const asked=RV.solve.exportTo(kind);await frame();if(q('#dlg').open){opened++;q('#dlg').oncancel({preventDefault(){}});}else check(kind==='cf','The dialog of a Wyckoff solution did not open: '+q('#status-msg').textContent);await asked;}
       // a peak of a Fourier map names the atom next to it (maps do not support the anomalous corrections)
       St.byId(ds.id).inst.anomalousEnabled=false;q('#tab-structure').click();await unfold();RV.fourier.state.opts.type='obs';await until(()=>{RV.fourier.run();return RV.fourier.state.result;},'the Fourier map');q('#tab-structure-results').click();RV.layout.structureResult('fo');await unfold();
       const peak=q('[data-fo-add]');check(peak,'No Fourier peak: '+q('#sv-fo-status').textContent);peak.click();await frame();check(q('#dlg').open && q('#dlg').textContent.includes('from "'),'The dialog of a peak does not name an atom: '+q('#dlg').textContent.slice(0,200));opened++;q('#dlg').oncancel({preventDefault(){}});
@@ -114,7 +115,18 @@
     check(!leaks.length,leaks.length+' leaks: '+leaks.slice(0,6).join('\n'));
     record('a text in place of a number does not become markup either',{shown:[...written]});
 
-    // 3. the second barrier: the page runs its own script files only
+    // 3. a run of History that cannot be read says so where it is shown; the project and its other runs are not affected
+    await open(doc=>{const fit=doc.fitHistory.records.find(r=>r.kind==='fit' && r.method==='rietveld');doc.fitHistory.models[fit.model].forEach(p=>Object.assign(p,{number:999,symbol:'X 1',hall:'X 1'}));return JSON.stringify(doc);});
+    const result=()=>all('#pane-solve [data-res-part="summary"]').filter(e=>e.offsetParent).map(e=>e.textContent).join(' | '),fits=m=>RV.fitHistory.list(m,'fit');let files=0;const link=w.HTMLAnchorElement.prototype.click;w.HTMLAnchorElement.prototype.click=function(){if(this.download)files++;else link.call(this);};
+    St.setCalculation('rietveld');q('#tab-result-rietveld').click();await unfold();
+    check(fits('rietveld').length && /This run cannot be read: /.test(result()),'The page does not say that the run cannot be read: '+result().slice(0,300));
+    for(const kind of ['csv','report']){RV.results.save(kind);check(/This run cannot be read: /.test(q('#status-msg').textContent),'Saving '+kind+' of a run that cannot be read: '+q('#status-msg').textContent);}
+    RV.pdf.report();check(/The report could not be written: /.test(q('#status-msg').textContent) && !files,'The PDF of a run that cannot be read: '+q('#status-msg').textContent);
+    q('#tab-result-wppf').click();await unfold();check(fits('wppf').length && /Rwp/.test(result()) && !/This run cannot be read/.test(result()),'The other runs are not shown either: '+result().slice(0,300));
+    w.HTMLAnchorElement.prototype.click=link;
+    record('a run of History that cannot be read says so, and the others are shown');
+
+    // 4. the second barrier: the page runs its own script files only
     const stopped=new Promise(r=>w.document.addEventListener('securitypolicyviolation',e=>r(e.violatedDirective),{once:true})),host=w.document.createElement('div');
     w.document.body.append(host);host.innerHTML='<img src="missing.png" onerror="window.ran=true">';
     const directive=await Promise.race([stopped,wait(5000)]);

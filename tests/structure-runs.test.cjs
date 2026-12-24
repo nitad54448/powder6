@@ -40,7 +40,7 @@ function app() {
   // an event of the structure panels, in the results of a kind (cf, wy) when one is given
   function event(type, attrs, kind) {
     const read = k => k in attrs ? attrs[k] : null;
-    const target = { id: '', checked: true, getAttribute: read, hasAttribute: k => k in attrs, closest: s => s === '#structure-result-' + kind ? {} : s === '[data-sv]' && attrs['data-sv'] ? { getAttribute: read } : null };
+    const target = { id: attrs.id || '', value: attrs.value, checked: true, getAttribute: read, hasAttribute: k => k in attrs, closest: s => s === '#structure-result-' + kind ? {} : s === '[data-sv]' && attrs['data-sv'] ? { getAttribute: read } : null };
     dom[type].forEach(fn => fn({ target, preventDefault() {}, stopPropagation() {} }));
   }
   return { c, RV, St, S: St.S, solve: RV.solve, sv: RV.solve.state, history: RV.fitHistory, workers, toasts, files, press: (name, kind) => event('click', { 'data-sv': name }, kind), change: (attrs, kind) => event('change', attrs, kind) };
@@ -78,6 +78,10 @@ function search(a, ...Zs) {
 async function open(a, file) { await a.RV.cmd.openProject(await a.RV.project.unpack(vm.runInContext('Uint8Array', a.c).from(file))); assert.match(last(a.toasts).message, /^Opened a project/); }
 const statusOf = (a, r) => /^Status\t(.*)$/m.exec(a.history.runReport(r))[1], noteOf = (a, r) => /^Note\t(.*)$/m.exec(a.history.runReport(r))[1];
 const report = (a, kind) => a.solve.report(kind).lines.join('\n');
+// chooses the pattern i in the list of the Structure tab
+const choose = (a, i) => a.change({ id: 'sv-ds', value: String(a.S.datasets[i].id) });
+const names = list => Array.from(list, x => x.name), unsaved = a => a.RV.project.hasUnsavedChanges();
+const plain = value => JSON.parse(JSON.stringify(value));
 
 test('a charge-flipping run stopped while its sites are built is recorded as stopped, with the reason', async () => {
   const a = await fitted(), w = start(a);
@@ -176,6 +180,177 @@ test('a project opens with its own latest runs shown, whatever was chosen in the
   assert.equal(solve.selectedRun('cf').id, one.id); assert.equal(RV.layout.record().id, first.id);
   await open(a, file);
   assert.equal(solve.selectedRun('cf'), null); assert.equal(solve.sourceRun('cf').solution.best.bestR, .2); assert.equal(RV.layout.record().id, last(history.list('wppf', 'fit')).id);
+});
+test('the atoms of a Wyckoff solution go to the phase whatever charge flipping gave', async () => {
+  const a = await fitted(), { RV, solve } = a, x = a.ph.key + '.Si1.x'; let asked = 0;
+  RV.workspace.targetField = label => ({ key: 'targets', label, type: 'select', value: 'all', options: [['all', 'all']] });
+  RV.ui.prompt = async () => { asked++; return { target: a.ph.key, name: '', B: .7, riet: false }; };
+  const transfer = async () => { asked = 0; a.ph.v[x] = .13; await solve.exportTo('wy'); assert.equal(asked, 1, last(a.toasts)?.message); assert.equal(a.ph.v[x], .4); assert.equal(a.ph.v[a.ph.key + '.Si1.B'], .7); };
+  const refit = async () => { await RV.cmd.fit(); a.use(0); };        // new atoms ask for new intensities
+  a.sv.opts.formula = 'Si'; const old = search(a, 5), wy = search(a, 4);
+  await transfer();
+  await refit(); flip(a, .1); await transfer();                       // beside a charge-flipping solution
+  await refit(); start(a, 2); solve.stop(); assert.ok(a.sv.cf.error); await transfer();   // beside a run without a result
+  // from a run of History chosen in the list
+  await refit(); flip(a, .1); RV.layout.structureResult('wy', old.id); asked = 0; a.press('wy-export', 'wy'); await new Promise(setImmediate);
+  assert.equal(asked, 1, last(a.toasts)?.message); assert.equal(a.ph.v[x], .5); assert.equal(a.sv.wy.historyId, wy.id);
+});
+test('undoing Set of a structure run brings back the solution before it, with its intensities', async () => {
+  const a = await fitted('first', 'second'), { RV, S, solve, history } = a, [first, second] = S.datasets.map(d => d.id);
+  const A = flip(a, .1); choose(a, 1); const B = flip(a, .2), live = a.sv.cf, I = a.sv.ints;
+  assert.equal(B.datasets[0].name, 'second');
+  history.restore(A.id); assert.equal(a.sv.cf.best.bestR, .1); assert.equal(a.sv.dsId, first);
+  RV.history.undo();
+  assert.equal(a.sv.cf, live, 'the solution of Set is still there'); assert.equal(solve.sourceRun('cf').id, B.id);
+  solve.hklWhy(); assert.equal(a.sv.dsId, second); assert.equal(a.sv.ints, I, 'the intensities are not those of the fit that came back');
+  // a search made after Set keeps its place, and so does the other kind of solution
+  history.restore(A.id); const C = flip(a, .3); RV.history.undo(); assert.equal(a.sv.cf.historyId, C.id);
+  await RV.cmd.fit(); a.use(0); a.sv.opts.formula = 'Si'; const wy = search(a, 1); history.restore(A.id); RV.history.undo(); assert.equal(a.sv.cf.historyId, C.id); assert.equal(a.sv.wy.historyId, wy.id);
+});
+test('a choice made on a run of History stays with it while others are viewed, and leaves the live solution alone', async () => {
+  const a = await fitted(), { RV, solve } = a, shown = () => /Z = (\d+)/.exec(solve.reportSelected().lines.join('\n'))[1];
+  a.sv.opts.formula = 'Si'; const one = search(a, 1, 2), two = search(a, 3, 4);
+  RV.layout.structureResult('wy', one.id); assert.equal(shown(), '1'); a.change({ 'data-wypick': '1' }, 'wy'); assert.equal(shown(), '2');
+  RV.layout.structureResult('wy', two.id); assert.equal(shown(), '3');
+  RV.layout.structureResult('wy', one.id); assert.equal(shown(), '2', 'the choice was lost'); assert.equal(a.history.find(one.id).solution.pick, 0, 'a run of History was changed');
+  RV.layout.structureResult('wy', 'latest'); assert.equal(shown(), '3');
+});
+test('what is undone leaves nothing to save, and neither does looking at the Structure tab', async () => {
+  const a = await fitted('first', 'second'), { RV, S, St, history, solve } = a, first = last(history.list('wppf', 'fit')), cf = flip(a, .1);
+  RV.project.markSaved(); assert.equal(unsaved(a), false);
+  await RV.cmd.fit(); assert.equal(unsaved(a), true); RV.history.undo(); assert.equal(unsaved(a), false, 'after a FIT');
+  St.setParam('bkg0', 12, [S.datasets[0]]); RV.project.markSaved();
+  history.restore(first.id); assert.equal(unsaved(a), true); RV.history.undo(); assert.equal(unsaved(a), false, 'after Set');
+  history.restore(cf.id); assert.equal(unsaved(a), true); RV.history.undo(); assert.equal(unsaved(a), false, 'after Set of a structure run');
+  await history.remove(cf.id); assert.equal(unsaved(a), true); RV.history.undo(); assert.equal(unsaved(a), false, 'after a deletion');
+  history.keep(first.id, true); RV.project.markSaved(); history.restore(cf.id); RV.history.undo(); assert.equal(unsaved(a), false, 'after Set, with a run marked Keep');
+  // an opened project; the tab takes a phase, a dataset and its intensities by itself
+  await open(a, await RV.project.pack()); assert.equal(unsaved(a), false); choose(a, 1); solve.hklWhy(); assert.equal(unsaved(a), false, 'after a look at the Structure tab');
+  // a choice on a solution is work to save
+  a.sv.cf.sites[0].use = !a.sv.cf.sites[0].use; assert.equal(unsaved(a), true);
+});
+test('the dataset chosen in Structure is chosen again when the project is opened; one taken by default is not', async () => {
+  const a = await fitted('first', 'second'), b = app();
+  choose(a, 1); await open(b, await a.RV.project.pack()); b.solve.hklWhy(); assert.equal(b.sv.dsId, b.S.datasets[1].id);
+  b.St.selectIds([b.S.datasets[0].id]); b.solve.hklWhy(); assert.equal(b.sv.dsId, b.S.datasets[1].id, 'a selection in Datasets took the place of the choice');
+  choose(a, 0); a.sv.dsId = null; a.St.selectAll(); const c = await fitted('first', 'second'); c.solve.hklWhy(); await open(b, await c.RV.project.pack());
+  b.St.selectIds([b.S.datasets[1].id]); b.solve.hklWhy(); assert.equal(b.sv.dsId, b.S.datasets[1].id, 'the default no longer follows the selection');
+  // the dataset that Structure had taken after the fit is no choice when another one was selected before saving
+  const shown = async (file, i) => { await open(b, file); b.solve.hklWhy(); const at = b.sv.dsId; b.St.selectIds([b.S.datasets[i].id]); b.solve.hklWhy(); return [at, b.sv.dsId]; }, [first, second] = Array.from(c.S.datasets, d => d.id);
+  assert.equal(c.sv.dsId, first); c.St.selectIds([second]); assert.deepEqual(await shown(await c.RV.project.pack(), 0), [second, first], 'a default of before was opened as a choice');
+  // nor is the one that a second phase asked for, once that phase is gone
+  const other = c.St.makePhase({ name: 'Other', sg: c.St.resolveSG(1), cell: { a: 5, b: 5.2, c: 5.4, alpha: 90, beta: 90, gamma: 90 }, atoms: [] });
+  c.St.addPhase(other, [second]); c.St.selectIds([first]); c.sv.phaseKey = other.key; c.solve.hklWhy(); assert.equal(c.sv.dsId, second);
+  await open(b, await c.RV.project.pack()); assert.equal(b.sv.dsId, second, 'the dataset of the phase shown is not opened with it');
+  b.St.removePhase(other.key); assert.equal(b.S.phases.length, 1); b.solve.hklWhy(); assert.equal(b.sv.dsId, first, 'it stayed when one phase was left');
+});
+test('the current fit of a method is null once it was undone, also when it was kept', async () => {
+  const a = await fitted(), { RV, history } = a, r = last(history.list('wppf', 'fit'));
+  history.keep(r.id, true); assert.equal(history.latest('wppf').id, r.id);
+  RV.history.undo(); assert.ok(history.find(r.id), 'a kept fit went with the undo'); assert.equal(history.latest('wppf'), null);
+  history.restore(r.id); assert.equal(history.latest('wppf').id, r.id);
+});
+test('asking for unsaved changes while a fit runs leaves the model of that fit alone', async () => {
+  const a = await fitted(), { RV, S, history } = a;
+  a.ph.name = 'Renamed'; RV.project.markSaved(); const done = RV.cmd.fit(); assert.equal(S.busy, true); unsaved(a); await done;
+  const r = last(history.list('wppf', 'fit')); assert.match(history.runReport(r), /^Renamed\t/m);
+  a.ph.name = 'Again'; history.restore(r.id); assert.equal(S.phases[0].name, 'Renamed');
+});
+test('a new phase never gets the key of a phase that a run of History still names', async () => {
+  const a = await fitted(), { RV, St, history } = a, make = b => b.St.makePhase({ name: 'Another', sg: b.St.resolveSG(1), cell: { a: 5, b: 6, c: 7, alpha: 90, beta: 95, gamma: 90 }, atoms: [] });
+  const first = last(history.list('wppf', 'fit'));
+  RV.history.take('new phase'); const gone = make(a); St.addPhase(gone); await RV.cmd.fit(); const kept = last(history.list('wppf', 'fit')); history.keep(kept.id, true);
+  RV.history.undo(); RV.history.undo(); assert.ok(!St.phaseByKey(gone.key)); assert.ok(history.find(kept.id));
+  history.restore(first.id); assert.notEqual(make(a).key, gone.key, 'after Set');
+  const b = app(); await open(b, await RV.project.pack()); const next = make(b); assert.notEqual(next.key, gone.key, 'after opening the project');
+  b.St.addPhase(next); b.history.restore(kept.id); assert.deepEqual(names(b.S.phases), ['Synthetic', 'Another', 'Another']);
+});
+test('nor the key of a deleted phase whose limits or values are still kept', async () => {
+  const a = await fitted(), { St, S } = a, b = app();
+  const gone = St.makePhase({ name: 'Gone', sg: St.resolveSG(1), cell: { a: 5, b: 6, c: 7, alpha: 90, beta: 95, gamma: 90 }, atoms: [] }); St.addPhase(gone);
+  St.setLimit(gone.key + '.a', [4.9, 5.1]); St.removePhase(gone.key); S.limits[gone.key + '.a'] = [4.9, 5.1];
+  await open(b, await a.RV.project.pack()); assert.ok(b.S.limits[gone.key + '.a']);
+  assert.notEqual(b.St.makePhase({ name: 'New', sg: b.St.resolveSG(1), cell: { a: 9, b: 6, c: 7, alpha: 90, beta: 95, gamma: 90 }, atoms: [] }).key, gone.key);
+});
+test('Set keeps the order of the lists, and its run is then the working setup', async () => {
+  const a = await fitted('first', 'second', 'third'), { RV, S, St, history } = a;
+  St.addPhase(St.makePhase({ name: 'Other', sg: St.resolveSG(1), cell: { a: 5, b: 6, c: 7, alpha: 90, beta: 95, gamma: 90 }, atoms: [] }), []);
+  St.selectIds([S.datasets[1].id]); await RV.cmd.fit(); const r = last(history.list('wppf', 'fit')), before = [names(S.datasets), names(S.phases)];
+  assert.equal(r.datasets.length, 1); St.setParam('bkg0', 20, [S.datasets[1]]); assert.equal(history.changed(r), true);
+  history.restore(r.id); assert.deepEqual([names(S.datasets), names(S.phases)], before); assert.equal(history.changed(history.find(r.id)), false);
+  // a dataset that is gone comes back at the end
+  St.removeDatasets([S.datasets[1].id]); history.restore(r.id); assert.deepEqual(names(S.datasets), ['first', 'third', 'second']); assert.equal(history.changed(history.find(r.id)), false);
+});
+test('a WPPF fit made after a Rietveld fit that moved the atoms is not said to differ from the working setup', async () => {
+  const a = await fitted(), { RV, S, St, history } = a, ds = S.datasets[0], B = a.ph.key + '.Si1.B', only = name => { for (const n of Object.keys(ds.fit)) ds.fit[n] = n === name; };
+  St.setCalculation('rietveld'); only(B); ds.p[B] = .9; await RV.cmd.fit(); const refined = ds.p[B];
+  St.setCalculation('wppf'); assert.notEqual(ds.p[B], refined); only('bkg0'); await RV.cmd.fit();
+  const r = last(history.list('wppf', 'fit')); assert.equal(r.datasets[0].p[B], refined); assert.equal(history.changed(r), false);
+  St.setParam('bkg0', 40, [ds]); assert.equal(history.changed(r), true);
+});
+test('a Set that is refused changes nothing', async () => {
+  const a = await fitted(), { RV, S, St, history } = a, r = last(history.list('wppf', 'fit')), cf = flip(a, .1), live = a.sv.cf;
+  St.setCalculation('lebail'); const steps = RV.history.count(), real = St.prepareProject, said = a.toasts.length;
+  for (const id of [r.id, cf.id]) {
+    let calls = 0; St.prepareProject = doc => { if (++calls === 2) throw new Error('not this one'); return real(doc); };
+    try { assert.throws(() => history.restore(id), /not this one/); } finally { St.prepareProject = real; }
+    assert.equal(S.calculation, 'lebail'); assert.equal(RV.history.count(), steps, 'a step to undo was left'); assert.equal(a.sv.cf, live);
+  }
+  assert.equal(a.toasts.length, said, 'the way back is not a message of its own: ' + JSON.stringify(a.toasts.slice(said)));
+});
+test('every table of the report is a block of its own, as the PDF sets them in columns', async () => {
+  const a = await fitted(); a.sv.opts.formula = 'Si';
+  // consecutive lines with tabs are one table there (mono in js/rietveld/rv_pdf.js)
+  const tables = text => text.split('\n').reduce((out, line) => { if (line.includes('\t')) last(out).push(line.split('\t').length); else out.push([]); return out; }, [[]]).filter(t => t.length);
+  search(a, 1); a.sv.opts.z = '2'; a.sv.opts.cf.adaptive = true; const w = start(a, 6); for (let i = 0; i < 6; i++) map(w, .2 + i / 100);
+  while (last(w.jobs).type === 'compare-cf-maps') w.answer('cf-comparison', { results: { correlation: .95 } });
+  placed(w, [[.1, .2, .3], [.4, .5, .6]]);
+  const I = a.sv.ints, group = { number: 1, symbol: 'P 1', hall: 'P 1', recs: [] }; a.sv.sgt = { n: 9, laue: '-1', fitRec: group, rows: [{ recs: [group], m: 0, untested: 0, p: .9 }], phaseName: I.phaseName, sgSymbol: 'P1', dsName: I.dsName, stamp: I.stamp };
+  const texts = { cf: report(a, 'cf'), wy: report(a, 'wy'), sgt: report(a, 'sgt') };
+  for (const [kind, text] of Object.entries(texts)) { const t = tables(text); assert.ok(t.length >= 2, kind + ': ' + text); assert.ok(t.every(rows => new Set(rows).size === 1), kind + ' has rows of different lengths in one table: ' + JSON.stringify(t) + '\n' + text); }
+  assert.equal(tables(texts.cf).filter(t => t[0] === 7).map(t => t.length).join(), '7,3', texts.cf); assert.match(texts.cf, /\t0\.2000\t1\.000$/m);
+});
+test('a search whose random starts failed says so, also when it is stopped', async () => {
+  const a = await fitted(); a.sv.opts.cf.adaptive = true;
+  let w = start(a, 6); for (const why of ['device lost.', 'device lost', 'out of memory']) w.answer('cf-error', { message: why });
+  assert.equal(a.S.busy, true); a.solve.stop(); assert.equal(a.sv.cf.error, 'Stopped. All 3 random starts that ended had failed: device lost; out of memory.');
+  w = start(a, 6); w.answer('cf-error', { message: 'device lost.' }); a.solve.stop(); assert.equal(a.sv.cf.error, 'Stopped. The random start that ended had failed: device lost.');
+  w = start(a, 6); for (let i = 0; i < 6; i++) w.answer('cf-error', { message: 'device lost.' });
+  assert.equal(a.S.busy, false); assert.equal(a.sv.cf.error, 'All 6 random starts that ended had failed: device lost.');
+});
+test('the dataset of a structure result is known without a run in History, and for a run without a result', async () => {
+  const a = await fitted('first', 'second'), { St, S, solve, history } = a, of = k => solve.sourceDataset(k)?.name;
+  assert.equal(solve.sourceDataset('cf'), null); choose(a, 1); const r = flip(a, .1); assert.equal(of('cf'), 'second');
+  await history.remove(r.id); assert.equal(solve.sourceRun('cf'), null); assert.equal(of('cf'), 'second');
+  start(a, 2); solve.stop(); assert.ok(a.sv.cf.error); assert.equal(of('cf'), 'second');
+  a.sv.sgt = { dsId: S.datasets[0].id }; assert.equal(of('sgt'), 'first'); assert.equal(solve.sourceDataset('fo'), null);
+  St.removeDatasets([S.datasets[1].id]); assert.equal(solve.sourceDataset('cf'), null);
+});
+test('a project with an extraction of no determined intensity is opened again', async () => {
+  const a = await fitted(), b = app(), I = a.sv.ints;
+  I.pre = { n: 0, available: 0, s2: 1, Q: new Float64Array(0), index: new Int32Array(0) }; flip(a, .1);
+  await open(b, await a.RV.project.pack()); assert.equal(b.sv.cf.I.pre.n, 0); assert.equal(b.sv.cf.I.pre.Q.length, 0);
+});
+test('a run or a solution with a value of another type is refused when its project is read', async () => {
+  const a = await fitted(), { solve, history } = a; a.sv.opts.formula = 'Si'; flip(a, .1); a.use(0); search(a, 1);
+  const saved = plain(history.exportData(false)), at = Object.fromEntries(saved.records.map((r, i) => [r.kind, i]));
+  history.validate(plain(saved)); solve.checkArchive(plain(solve.archive(false)));
+  const wrong = {
+    cf: [v => { v.Z = '2'; }, v => { v.sites[0].x = '0.1'; }, v => { v.sites[0].z = null; }, v => { v.I.stamp = {}; }, v => { v.I.dsName = 5; }, v => { v.I.cell.a = '4'; }, v => { delete v.I.cell.gamma; }, v => { v.unplaced = [{}]; }, v => { v.err = {}; }, v => { v.formula = ['Si']; }],
+    wy: [v => { v.sols[0].z = '4'; }, v => { v.sols[0].sites[0].y = 'a'; }, v => { v.log = [{}]; }, v => { v.formula = {}; }]
+  };
+  for (const kind of ['cf', 'wy']) for (const change of wrong[kind]) {
+    const doc = plain(saved); change(doc.records[at[kind]].solution); assert.throws(() => history.validate(doc), /Invalid calculation checkpoint run-\d+/, kind + ' in History: ' + change);
+    const value = plain(solve.archive(false)); change(value[kind]); assert.throws(() => solve.checkArchive(value), /cannot be read/, kind + ' on screen: ' + change);
+  }
+  for (const change of [r => { r.options.disabledPhases = [1]; }, r => { r.options.parameterLinks = [{}]; }, r => { r.options.limits = { bkg0: 5 }; }, r => { r.options.refinement.algorithm = 'x'; }]) {
+    const doc = plain(saved); change(doc.records[at.fit]); assert.throws(() => history.validate(doc), /Invalid calculation checkpoint/, String(change));
+  }
+  let doc = plain(saved); doc.records[at.cf].method = 'rietveld'; assert.throws(() => history.validate(doc), /Invalid calculation checkpoint/);
+  for (const key of ['constructor', 'model-x']) { doc = plain(saved); doc.models[key] = doc.models[doc.records[0].model]; doc.records[0].model = key; assert.throws(() => history.validate(doc), /Invalid calculation history/, key); }
+  // the current fit of a method is a fit of that method, or none
+  doc = plain(saved); doc.active = { wppf: { id: doc.records[at.cf].id }, lebail: { id: doc.records[at.fit].id }, other: { id: doc.records[at.fit].id } }; assert.deepEqual(plain(history.validate(doc).active), {});
+  doc = plain(saved); doc.active = { wppf: { id: doc.records[at.fit].id, datasetId: 99 } }; assert.deepEqual(plain(history.validate(doc).active), { wppf: { id: doc.records[at.fit].id } });
 });
 test('what a stop did to a Wyckoff search is read from its result', () => {
   const { solve } = app(), of = results => ({ status: solve.wyStatus({ results }), summary: solve.wyStopSummary({ results }), note: solve.stopNote({ z: 2, stopped: results.stopped && results.zStopped?.cut.includes(2) }, { results }) });

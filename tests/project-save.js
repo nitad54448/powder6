@@ -12,10 +12,11 @@
     const status=()=>q('#status-msg').textContent;
     const warnsOnLeave=()=>{const event=new w.Event('beforeunload',{cancelable:true});w.dispatchEvent(event);return event.defaultPrevented;};
     let prompts=[];RV.ui.prompt=async(title,fields,ok,intro)=>{prompts.push({title,ok,intro});return {compact:false,density:false};};
-    // a fake Save As: records what was written
-    let picker=null,written=null;
+    // a fake Save As: records what was written. As in the browser, the chosen file is emptied at once, before anything is written
+    let picker=null,written=null,picks=0,duringWrite=null;
     w.showSaveFilePicker=async opts=>{picker=opts;if(w.__pickerError){const e=new w.DOMException('refused',w.__pickerError);throw e;}
-      return {name:opts.suggestedName,createWritable:async()=>{if(w.__writeError)throw new Error('disk full');const parts=[];return {write:async b=>parts.push(b),close:async()=>{written=new Blob(parts);},abort:async()=>{}};}};};
+      picks++;written=new Blob([]);
+      return {name:opts.suggestedName,createWritable:async()=>{if(w.__writeError)throw new Error('disk full');if(duringWrite)duringWrite();const parts=[];return {write:async b=>parts.push(b),close:async()=>{written=new Blob(parts);},abort:async()=>{}};}};};
     // downloads: the anchor the page clicks
     let downloads=[];const click=w.HTMLAnchorElement.prototype.click;w.HTMLAnchorElement.prototype.click=function(){if(this.download)downloads.push(this.download);else click.call(this);};
 
@@ -34,7 +35,8 @@
     check(prompts[0].ok==='Choose file…' && picker && /^powder6_\d+\.project$/.test(picker.suggestedName) && picker.id==='powder6-project' && written.size>1000 && head[0]===80 && head[1]===75,'Save As did not write a project: '+JSON.stringify({picker,size:written && written.size}));
     check(/Saved project as powder6_\d+\.project \(\d+\.\d+ MB\)/.test(status()) && !S.busy && !downloads.length,'Save As message: '+status());
     const back=await RV.project.unpack(w.Uint8Array.from(new Uint8Array(await written.arrayBuffer())));check(back.datasets.length===1 && back.phases.length===1,'The written file does not read back');
-    record('Save As: the user picks the file first, the compressed project is written there and reads back',{kB:Math.round(written.size/1000)});
+    St.setBusy(true,'test');check(warnsOnLeave(),'Leaving during a calculation, whose result no file holds, must ask');St.setBusy(false);check(!warnsOnLeave(),'Leaving asks although nothing changed');
+    record('Save As: the compressed project is written to the file the user picks, and reads back',{kB:Math.round(written.size/1000)});
 
     St.rename(ds.id,'Changed after saving');
     check(RV.project.hasUnsavedChanges() && warnsOnLeave(),'An edit after saving must warn on leaving');
@@ -51,9 +53,31 @@
     w.__writeError=true;await RV.cmd.saveProject();w.__writeError=false;
     check(RV.project.hasUnsavedChanges(),'Failed save must preserve unsaved changes');
     check(/could not be saved: disk full/.test(status()) && /may have been left empty/.test(status()) && !S.busy,'Write failure: '+status());
-    const obs=RV.fitHistory.observations;RV.fitHistory.observations=()=>({});await RV.cmd.saveProject();RV.fitHistory.observations=obs;
-    check(/could not be saved: Missing observations/.test(status()) && !S.busy,'Compression failure: '+status());
-    record('a failure while compressing or writing is reported and editing is unlocked');
+    // choosing an existing file empties it, so a project that cannot be made must not get that far
+    const obs=RV.fitHistory.observations;let before=picks;RV.fitHistory.observations=()=>({});await RV.cmd.saveProject();RV.fitHistory.observations=obs;
+    check(/could not be saved: Missing observations/.test(status()) && /No file was changed/.test(status()) && picks===before && !S.busy,'Compression failure: '+status()+' '+(picks-before)+' files emptied');
+    record('a failure while compressing or writing is reported and editing is unlocked; compressing comes before any file is touched');
+
+    await RV.cmd.saveProject();check(!warnsOnLeave(),'Not saved: '+status());
+    w.__writeError=true;await RV.cmd.saveProject();w.__writeError=false;
+    check(RV.project.hasUnsavedChanges() && warnsOnLeave(),'A save that failed emptied the file of the project, which still counts as saved');
+    duringWrite=()=>St.rename(ds.id,'Changed while writing');await RV.cmd.saveProject();duringWrite=null;
+    check(/Saved project as/.test(status()) && RV.project.hasUnsavedChanges(),'A change made while the file was written counts as saved');
+    await RV.cmd.saveProject();check(!RV.project.hasUnsavedChanges(),'Not saved: '+status());
+    record('a project whose file was emptied by a failed save, or that changed while it was written, is not saved');
+
+    // the browser opens its file dialog for a few seconds after a click only: a project that takes longer asks for another
+    const now=w.Date.now,make=w.JSZip.prototype.generateAsync;let late=0;
+    w.Date.now=()=>now.call(w.Date)+late;w.JSZip.prototype.generateAsync=function(...args){late+=6000;return make.apply(this,args);};
+    const dialog=async()=>{for(let i=0;i<300 && !q('#dlg').open;i++)await wait(10);check(q('#dlg').open,'A project that took 6 s asks for the file without a new click: '+status());};
+    before=picks;let saving=RV.cmd.saveProject();await dialog();
+    check(!S.busy && picks===before && /The project is ready \(\d+\.\d+ MB\)/.test(q('#dlg').textContent) && q('#dlg .btns .primary').textContent==='Choose file…','The question before the file dialog: '+q('#dlg').textContent);
+    q('#dlg .btns .primary').click();await saving;
+    check(picks===before+1 && written.size>1000 && /Saved project as/.test(status()),'The project was not written after the second click: '+status());
+    saving=RV.cmd.saveProject();await dialog();q('#dlg .btns button:not(.primary)').click();await saving;
+    check(picks===before+1 && /not saved \(cancelled\)/.test(status()),'Cancelling the second question: '+status());
+    w.Date.now=now;w.JSZip.prototype.generateAsync=make;
+    record('a project that takes long to compress asks for a new click before the file dialog');
 
     check(!errors.length,'Browser errors: '+errors.join('; '));record('no browser errors');
     window.browserTestResult={ok:true,results};

@@ -79,7 +79,8 @@ RV.layout=(function(){
       tabs[j].focus();structureResult(tabs[j].dataset.structureResult);
     });
     $('#structure-run-select').addEventListener('change',function(){RV.solve.chooseRun(structure,this.value);RV.solve.renderSelectedSolution(structure);});
-    RV.bus.on('fitHistory',function(){syncRunPicker();syncStructure();});
+    // the run on screen may be gone from History (lowered limits): what took its place in the list is drawn
+    RV.bus.on('fitHistory',function(){var picker=$('#structure-run-select'),was=picker.value;syncRunPicker();syncStructure();if(result==='structure-results' && picker.value!==was)RV.solve.renderSelectedSolution(structure);});
     ['selection','datasets','params','busy','calculation'].forEach(function(ev){RV.bus.on(ev,syncRunPicker);});
     swap(!!St.load('panelsSwapped'));
   }

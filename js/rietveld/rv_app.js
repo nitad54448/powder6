@@ -246,7 +246,6 @@
 
   function init() {
     St.restore();
-    RV.history.init();
     RV.plots.init();
     RV.phasesTab.init();
     RV.panels.init();
@@ -322,7 +321,7 @@
     });
     window.addEventListener('beforeunload', function (e) {
       var dirty=true;
-      try{dirty=RV.project.hasUnsavedChanges();}catch(error){console.error('Checking unsaved project',error);}
+      try{dirty=S.busy || RV.project.hasUnsavedChanges();}catch(error){console.error('Checking unsaved project',error);}
       if(dirty){e.preventDefault();e.returnValue='';}
     });
 

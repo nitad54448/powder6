@@ -1564,6 +1564,7 @@ RV.cmd = (function () {
     // The bundled preset files are part of the document: let them land first, so the project's own start values are
     // merged over a settled state and the saved-state mark taken below is the one the file describes.
     await defaultPresetsReady();
+    if(RV.solve && RV.solve.gpuReady)await RV.solve.gpuReady();
     if(!importReady(context))return;
     var doc;
     try { doc = typeof text==='object'?text:JSON.parse(text); } catch (e) { throw new Error('the project file is not valid JSON'); }
@@ -1607,20 +1608,20 @@ RV.cmd = (function () {
     function axis(a, b, st) { var n = Math.round((b - a) / st) + 1; return Float64Array.from({ length: n }, function (_, i) { return +(a + i * st).toFixed(6); }); }
     var defs = [
       { name: 'NaCl-Si_Cu', tth: axis(15, 120, 0.02), inst: { anode: 'Cu', lambda1: 1.540598, lambda2: 1.544426, ratio: 0.5, radiation: 'xray', pol: 'tube', bkgN: 4 },
-        truth: { zero: 0.03, bkg0: 60, bkg1: -15, bkg2: 4, bkg3: 0, s1: 2e-3, s2: 1e-3, GW: 5 } },
+        truth: { zero: 0.03, bkg0: 60, bkg1: -15, bkg2: 4, bkg3: 0, s1: 2e-3, s2: 1e-3 } },
       { name: 'NaCl-Si_Co', tth: axis(20, 130, 0.02), inst: { anode: 'Co', lambda1: 1.78897, lambda2: 0, ratio: 0, radiation: 'xray', pol: 'mono', monoTth: 31, bkgN: 4 },
-        truth: { zero: -0.02, bkg0: 40, bkg1: -8, bkg2: 2, bkg3: 0, s1: 1.2e-3, s2: 2.4e-3, GW: 7 } }
+        truth: { zero: -0.02, bkg0: 40, bkg1: -8, bkg2: 2, bkg3: 0, s1: 1.2e-3, s2: 2.4e-3 } }
     ];
     var r = rng(20261016), made = defs.map(function (d) {
       var ds = St.makeDataset({ name: d.name, tth: d.tth, y: new Float64Array(d.tth.length), inst: d.inst }), t = d.truth;
       Object.assign(ds.p, { zero: t.zero, bkg0: t.bkg0, bkg1: t.bkg1, bkg2: t.bkg2, bkg3: t.bkg3 });
-      ds.p[nacl.key + '.scale'] = t.s1; ds.p[si.key + '.scale'] = t.s2; ds.p[nacl.key + '.GW'] = t.GW; ds.p[si.key + '.GW'] = t.GW;
+      ds.p[nacl.key + '.scale'] = t.s1; ds.p[si.key + '.scale'] = t.s2;
       var yc = C.evaluate(St.problemFor([ds]), 0).ycalc, y = new Float64Array(yc.length);
       for (var i = 0; i < yc.length; i++) { var g = Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()); y[i] = Math.max(0, Math.round(yc[i] + Math.sqrt(Math.max(yc[i], 1)) * g)); }
       ds.y = y;
       // start values a little off the truth, as a real start would be
       ds.p[nacl.key + '.a'] = 5.645; ds.p[si.key + '.a'] = 5.428; ds.p.zero = 0;
-      ds.p[nacl.key + '.Na1.B'] = 0.5; ds.p[nacl.key + '.Cl1.B'] = 0.5; ds.p[nacl.key + '.GW'] = 5; ds.p[si.key + '.GW'] = 5;
+      ds.p[nacl.key + '.Na1.B'] = 0.5; ds.p[nacl.key + '.Cl1.B'] = 0.5;
       ds.p.bkg1 = 0; ds.p.bkg2 = 0;
       St.estimateScales(ds);
       St.invalidate(ds);
@@ -1656,7 +1657,7 @@ RV.cmd = (function () {
     rietveldOk: function () { var ph = St.currentPhase(); return S.busy ? BUSY : !ph ? NO_PHASE : St.canRietveld(ph) ? '' : 'The current phase has no atoms: Rietveld needs a structure.'; },
     saveProject: function () { return S.datasets.length || S.phases.length ? '' : 'Nothing to save yet.'; },
     selection: noSel, edit: idleSel,
-    report: function () { if(RV.layout && RV.layout.resultTab()==='solve')return RV.layout.record()?'':'No completed run selected.';return RV.layout && RV.layout.resultTab()==='structure-results' && RV.layout.structureRecord()?'':noSel(); },
+    report: function () { if(RV.layout && RV.layout.resultTab()==='solve')return RV.layout.record()?'':'No completed run selected.';return RV.layout && RV.layout.resultTab()==='structure-results' && (RV.layout.structureRecord() || RV.solve.sourceDataset(RV.layout.structureKind()))?'':noSel(); },
     withPhase: function () { return idleSel() || (S.phases.length ? '' : NO_PHASE); },
     undo: function () { return S.busy ? BUSY : RV.history.count() ? '' : 'Nothing to undo.'; },
     fit: fitWhy,
@@ -1696,19 +1697,20 @@ RV.cmd = (function () {
     ['select>>text', 'select the datasets whose name contains text (regular expressions work)'],
     ['demo', 'NaCl and Si, two simulated patterns'],
     ['gsas2', 'ZIP file for GSAS-II: a CIF per phase, a .xye per selected dataset with its .instprm, and a README'],
-    ['undo', 'go back one step, repeat to go further; the Log has a Restore button on each action'],
+    ['undo', 'go back one step, repeat to go further'],
     ['cmd', 'this list of commands'],
     ['help', 'open the documentation (Powder6_documentation.html) in a new tab']
   ];
   function openDocumentation() {
     var w = null;
-    try { w = window.open('Powder6_documentation.html', '_blank', 'noopener'); } catch (e) { w = null; }
+    // without 'noopener', with which the browser returns null for a page that did open
+    try { w = window.open('Powder6_documentation.html', '_blank'); if (w) w.opener = null; } catch (e) { w = null; }
     if (!w) ui.toast('The documentation did not open. Allow pop-ups for this page, or open Powder6_documentation.html yourself.', 'warn');
   }
   function showHelp() {
     ui.modal({ title: 'Commands', wide: true, body: '<p class="intro">Type them in the command line at the bottom of the window. They act on the selected datasets.</p><table class="grid">' +
       HELP.map(function (h) { return '<tr><td><code>' + ui.esc(h[0]) + '</code></td><td>' + ui.esc(h[1]) + '</td></tr>'; }).join('') + '</table>' +
-      '<p class="hint">Parameter names: zero, disp, transp, bkg0 … (Chebyshev) or bga0 … (spline anchors); p1.scale, p1.a, p1.GW, p1.po; p1.Na1.x, p1.Na1.occ, p1.Na1.B (p1 is the first phase). A Le Bail or WPPF phase has no scale, po or atoms to refine.</p>' });
+      '<p class="hint">Parameter names: zero, disp, transp, bkg0 … (Chebyshev) or bga0 … (spline anchors); p1.scale, p1.a, p1.size, p1.po; p1.Na1.x, p1.Na1.occ, p1.Na1.B (p1 is the first phase). A Le Bail or WPPF phase has no scale, po or atoms to refine.</p>' });
   }
   function tickPattern(text, on) {
     if (!idle() || !haveSel()) return;

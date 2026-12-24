@@ -30,12 +30,6 @@
       return preference;
     }
 
-    // Preserve the theme when opening an older Powder 5 project installation.
-    var legacyPreference = readStoredValue('powder5-theme');
-    if (legacyPreference === 'light' || legacyPreference === 'dark') {
-      return legacyPreference;
-    }
-
     return 'system';
   }
 

@@ -21,7 +21,7 @@
  *  The active calculation sets one method for all phases. Rietveld needs atoms; Le Bail and WPPF fit the intensities of the
  *  reflections instead, so the scale, the orientation and the atoms of such a phase are kept but not refined.
  */
-// the stored restraints of a phase (js/atom_restraints.js), with defaults for projects that have none
+// the restraints of a phase (js/atom_restraints.js), with the defaults of what it does not give
 RV.restraintsOf = function (r) { return typeof AtomRestraints !== 'undefined' ? AtomRestraints.normalize(r) : Object.assign({ on: true, text: '', weight: 1, sigmaD: 0.02, sigmaA: 3 }, r || {}); };
 RV.state = (function () {
   'use strict';
@@ -137,10 +137,8 @@ RV.state = (function () {
 
   function store(key, val) { try { localStorage.setItem(LS + key, JSON.stringify(val)); } catch (e) { /* private mode */ } }
   function load(key) { try { var v = localStorage.getItem(LS + key); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
-  // the settings of the Rietveld page of Powder 5 are taken over the first time
   function restore() {
     var st = load('settings');
-    if (!st) { try { st = JSON.parse(localStorage.getItem('powder5-rietveld.settings') || 'null'); } catch (e) { st = null; } }
     // The source, wavelength and polarisation describe a measurement, not the user: whatever the last session ended with
     // (a Co tube, neutrons, an opened project) must not become the start of the next one. Every session begins as a Cu
     // X-ray tube; a pattern's own wavelength, the Instrument dialog or a project change it from there.
@@ -1517,26 +1515,35 @@ RV.state = (function () {
     });
     return out;
   }
-  /* The highest dataset id a document names anywhere: its datasets, the datasets of its calculation history (and the
-     fixed sources they depend on), parameter links (also those kept per method), global-fit summaries and the
-     structure solutions. New datasets are numbered above it, so a deleted dataset's id is never given to another
-     pattern that a History record or a link would then mistake for it. */
-  function highestDatasetId(doc) {
-    var top = 0;
-    function see(v) { if (Number.isSafeInteger(v) && v > top) top = v; }
-    function walk(o, depth) {
-      if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || depth > 64) return;
-      if (Array.isArray(o)) { if (o.length && o[0] !== null && typeof o[0] === 'object') o.forEach(function (x) { walk(x, depth + 1); }); return; }
-      Object.keys(o).forEach(function (k) { var v = o[k]; if (k === 'dsId' || k === 'datasetId') see(v); else if (k === 'datasetIds' && Array.isArray(v)) v.forEach(see); else walk(v, depth + 1); });
+  /* The highest dataset number and the highest phase number (3 for the key p3) that a document names anywhere: its
+     datasets and phases, the runs of its calculation history (and the fixed sources they depend on), parameter links (also
+     those kept per method), values, limits and flags kept under the name of a phase that is gone (p3.a), global-fit
+     summaries and the structure solutions. New datasets and phases are numbered above them, so the number of a deleted one
+     is never given to another pattern or phase that a run of History, a link or a kept value would then mistake for it. */
+  function highestNumbers(doc) {
+    var top = { dataset: 0, phase: 0 }, seen = new Set();   // seen: the runs made from one extraction share it
+    function dataset(n) { if (Number.isSafeInteger(n) && n > top.dataset && n < 1e15) top.dataset = n; }
+    function phase(s) { var m = typeof s === 'string' && s.charAt(0) === 'p' ? /^p(\d{1,15})(?:\.|$)/.exec(s) : null; if (m && +m[1] > top.phase) top.phase = +m[1]; }
+    // o is the value of the field name, or a member of the list there
+    function walk(o, name, depth) {
+      if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || depth > 64 || seen.has(o)) return;
+      seen.add(o);
+      if (Array.isArray(o)) {
+        if (name === 'datasetIds' || name === 'targets') { o.forEach(dataset); return; }
+        if (typeof o[0] === 'number') return;
+        var datasets = name === 'datasets' || name === 'dependencies' || name === 'refined', phases = name === 'phases' || name === 'disabledPhases' || name === 'apart';
+        o.forEach(function (x) { if (typeof x === 'string') { if (phases) phase(x); return; } if (datasets && x) dataset(x.id); walk(x, name, depth + 1); });
+        return;
+      }
+      Object.keys(o).forEach(function (k) {
+        var v = o[k];
+        phase(k);
+        if (k === 'dsId' || k === 'datasetId' || k === 'sourceDatasetId') dataset(v);
+        else if (k === 'key' || k === 'phaseKey' || k === 'sourcePhase' || (k === 'name' && (name === 'source' || name === 'target'))) phase(v);
+        else walk(v, k, depth + 1);
+      });
     }
-    walk(doc, 0);
-    (Array.isArray(doc && doc.datasets) ? doc.datasets : []).forEach(function (d) { if (d) see(d.id); });
-    var fh = doc && doc.fitHistory;
-    if (fh && Array.isArray(fh.records)) fh.records.forEach(function (r) {
-      if (!r || typeof r !== 'object') return;
-      [].concat(Array.isArray(r.datasets) ? r.datasets : [], Array.isArray(r.dependencies) ? r.dependencies : [], Array.isArray(r.refined) ? r.refined : []).forEach(function (d) { if (d) see(d.id); });
-      if (Array.isArray(r.targets)) r.targets.forEach(see);
-    });
+    walk(doc, '', 0);
     return top;
   }
   function numOut(v) { return Number.isFinite(v) ? v : null; }
@@ -1638,10 +1645,11 @@ RV.state = (function () {
     var calculationOptions = cleanCalculationOptions(doc.calculationOptions, warnings);
     var log = (Array.isArray(doc.log) ? doc.log : []).filter(function (e) { return isObj(e) && typeof e.msg === 'string' && typeof e.t === 'string'; })
       .slice(-5000).map(function (e) { return { t: e.t, kind: KINDS.indexOf(e.kind) >= 0 ? e.kind : 'info', msg: e.msg.slice(0, 2000) }; });
-    return { fitmode:doc.fitmode, phaseSelection:doc.phaseSelection, presetDefaults:isObj(doc.presetDefaults)?doc.presetDefaults:{}, calculation: C.METHODS.indexOf(doc.calculation) >= 0 ? doc.calculation : (phases[0] ? phases[0].method : 'lebail'), calculationOptions: calculationOptions, warnings: warnings, idCeiling: function () { return highestDatasetId(doc); }, settings: cleanSettings(doc.settings), shared: isObj(doc.shared) ? doc.shared : {}, limits: limits, phases: phases, raws: raws, log: log, disabledPhases:doc.disabledPhases || [],  parameterLinks:doc.parameterLinks || [],selection:doc.selection,focus:doc.focus,fitHistory:RV.fitHistory?RV.fitHistory.validate(doc.fitHistory,raws.map(function(r){return r.dataKey;}).filter(Boolean)):null };
+    return { fitmode:doc.fitmode, phaseSelection:doc.phaseSelection, presetDefaults:isObj(doc.presetDefaults)?doc.presetDefaults:{}, calculation: C.METHODS.indexOf(doc.calculation) >= 0 ? doc.calculation : (phases[0] ? phases[0].method : 'lebail'), calculationOptions: calculationOptions, warnings: warnings, numbers: function () { return highestNumbers(doc); }, settings: cleanSettings(doc.settings), shared: isObj(doc.shared) ? doc.shared : {}, limits: limits, phases: phases, raws: raws, log: log, disabledPhases:doc.disabledPhases || [],  parameterLinks:doc.parameterLinks || [],selection:doc.selection,focus:doc.focus,fitHistory:RV.fitHistory?RV.fitHistory.validate(doc.fitHistory,raws.map(function(r){return r.dataKey;}).filter(Boolean)):null };
   }
   function commitProject(pj) {
     checkPhaseKeys(pj.phases);
+    var top = pj.numbers();
     // A project replaces the start values too: nothing of the session before it survives (openProject waits for the
     // bundled preset files first, so they cannot land after this and refill what the project left empty).
     S.anchor=null; S.presetDefaults=cloneCalculation(pj.presetDefaults || {});
@@ -1649,14 +1657,14 @@ RV.state = (function () {
     S.calculation = pj.calculation; S.calculationOptions = pj.calculationOptions;
     S.settings = pj.settings; store('settings', S.settings);
     S.phases = pj.phases; S.phases.forEach(function (ph) { ph.method = S.calculation; }); S.shared = Object.assign({}, pj.shared); S.limits = pj.limits;
+    // Datasets and phases keep their numbers. New ones are numbered above every number the document names
+    // (highestNumbers); pj.minNextId and pj.minNextPhase keep Set in History from going below the session.
     allocatedPhaseKeys=new Set(S.phases.map(function(ph){return ph.key;}));
-    S.nextPhase = 1 + S.phases.reduce(function (m, p) { return Math.max(m, +p.key.slice(1)); }, 0);
+    S.nextPhase = Math.max(1 + top.phase, pj.minNextPhase || 1);
     S.phaseSel = S.phases.some(function(p){return p.key===pj.phaseSelection;}) ? pj.phaseSelection : S.phases.length ? S.phases[0].key : null;
     S.datasets = []; S.sel.clear(); S.focus = null; S.version++;
-    // A dataset keeps its id. New ones are numbered above every id the document names (its datasets, History records,
-    // links, solutions: highestDatasetId); pj.minNextId keeps a History restore from going below the session.
     S.datasets=pj.raws.map(function(r){var d=makeDataset(r);d.id=r.id;return d;});
-    S.nextId=Math.max(1+pj.idCeiling(),pj.minNextId || 1);
+    S.nextId=Math.max(1+top.dataset,pj.minNextId || 1);
     normalizeBackgrounds(backgroundType());
     S.disabledPhases=pj.disabledPhases || [];S.parameterLinks=pj.parameterLinks;
     var dropped=pruneLinks(),warnings=(pj.warnings || []).slice();
@@ -1687,7 +1695,7 @@ RV.state = (function () {
     S: S, ANODES: ANODES, defaultInst: defaultInst, instCopy: instCopy, cleanInst: cleanInst, mergeRegions: mergeRegions, excluded: excluded,
     backgroundType:backgroundType, anchorValue: anchorValue, autoAnchors: autoAnchors, simulate: simulate, canRietveld: canRietveld, methodLabel: methodLabel, setMethod: setMethod,
     setPresetDefault: setPresetDefault,
-    polK: polK, anodeOf: anodeOf, defaults: defaults, restore: restore, store: store, load: load,
+    polK: polK, anodeOf: anodeOf, defaults: defaults, restore: restore, store: store, load: load, validLink: validLink,
     refinementOptions: refinementOptions, restoreRefinementOptions: restoreRefinementOptions, setSetting: setSetting, resetSettings: resetSettings, validSetting: validSetting,
     setTables: setTables, anomalousFor:anomalousFor, scatterer: scatterer, elementOf: elementOf, atomicWeight: atomicWeight, resolveSG: resolveSG, resolveFileSG: resolveFileSG, sgText: sgText,
     phaseByKey: phaseByKey, cellOf: cellOf, siteOf: siteOf, coordRole: coordRole, syncSites: syncSites, syncTemplate: syncTemplate,
@@ -1709,7 +1717,7 @@ RV.state = (function () {
  *  never changed in place, so a restore point shares them with the datasets; it copies the values, flags and results.
  *  The extracted intensities (ints) are a result like stats and are never changed in place either: they are kept with
  *  the point, so an undo no longer leaves Le Bail / WPPF without the intensities of its last fit.
- *  "undo" goes back one step; the Log shows "Restore before" on the line of each action whose restore point is kept.
+ *  "undo" goes back one step; there is no redo.
  */
 RV.history = (function () {
   'use strict';
@@ -1760,46 +1768,28 @@ RV.history = (function () {
     S.sel = new Set(st.sel.filter(function (id) { return !!RV.state.byId(id); })); S.focus = st.focus; S.anchor = st.anchor;
     RV.bus.emit('selection'); RV.bus.emit('data'); RV.bus.emit('params', {}); RV.bus.emit('stats');
   }
-  // opts.merge: a burst of small edits of one parameter (mouse wheel, arrow keys) is one restore point
+  /* opts.merge: a burst of small edits of one parameter (mouse wheel, arrow keys) is one restore point.
+     opts.undone: called when the step has been undone, for what the action changes outside the state kept here. */
   function take(label, opts) {
     var last = points[points.length - 1], now = Date.now(), merge = (opts && opts.merge) || null;
     if (merge && last && last.merge === merge && now - last.at < MERGE_MS) { last.at = now; pending = null; return last.id; }
-    var pt = { id: nextId++, label: label, time: new Date(), st: capture(), merge: merge, at: now };
+    var pt = { id: nextId++, label: label, time: new Date(), st: capture(), merge: merge, at: now, undone: (opts && opts.undone) || null };
     points.push(pt); pending = pt.id;
-    while (points.length > MAX) {
-      var old = points.shift(), b = document.querySelector('#log-list [data-restore="' + old.id + '"]');
-      if (b) b.remove();
-    }
+    while (points.length > MAX) points.shift();
     return pt.id;
   }
+  // the restore point taken since the last message, once: that message is of a new action (ui.log)
   function takePending() { var p = pending; pending = null; return p; }
-  function restore(id) {
-    var pt = points.filter(function (p) { return p.id === id; })[0];
-    if (!pt) { RV.ui.toast('That restore point is no longer kept.', 'warn'); return; }
-    if (S.busy) { RV.ui.toast('A fit is running. Wait for it to finish or press Stop.', 'warn'); return; }
-    take('restoring the state before ' + pt.label);
-    apply(pt.st);
-    RV.ui.toast('Restored the state before ' + pt.label + ', as it was at ' + pt.time.toLocaleTimeString() + '.', 'ok');
-  }
-  function undo() {
+  // silent: an action that could not be carried out takes itself back, and reports that itself
+  function undo(silent) {
     var pt = points.pop();
-    if (!pt) { RV.ui.toast('Nothing to undo.', 'info'); return; }
-    var b = document.querySelector('#log-list [data-restore="' + pt.id + '"]');
-    if (b) b.remove();
+    if (!pt) { if (!silent) RV.ui.toast('Nothing to undo.', 'info'); return; }
     if (pending === pt.id) pending = null;
     apply(pt.st);
-    RV.ui.toast('Undone: ' + pt.label + ' (back to ' + pt.time.toLocaleTimeString() + ').', 'ok');
+    if (pt.undone) pt.undone();
+    if (!silent) RV.ui.toast('Undone: ' + pt.label + ' (back to ' + pt.time.toLocaleTimeString() + ').', 'ok');
   }
   // every restore point forgotten: an opened project starts its own history
-  function clear() {
-    points = []; pending = null;
-    if (typeof document !== 'undefined' && document.querySelectorAll) Array.prototype.forEach.call(document.querySelectorAll('#log-list [data-restore]'), function (b) { b.remove(); });
-  }
-  function init() {
-    document.getElementById('log-list').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-restore]');
-      if (b) restore(+b.getAttribute('data-restore'));
-    });
-  }
-  return { init: init, take: take, takePending: takePending, undo: undo, restore: restore, clear: clear, count: function () { return points.length; } };
+  function clear() { points = []; pending = null; }
+  return { take: take, takePending: takePending, undo: undo, clear: clear, count: function () { return points.length; } };
 })();

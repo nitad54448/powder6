@@ -144,12 +144,18 @@ RV.results = (function () {
               '“overlap”: exactly coincident with another reflection; only their sum is determined.</p>');
     return { title: title, html: html, n: refl.length };
   }
+  // fn with the run r in place of the working setup; when r cannot be read, failed is told why
+  function withRun(r, fn, failed) {
+    try { return RV.fitHistory.withResult(r, fn); }
+    catch (e) { console.error(r.id, e); failed('This run cannot be read: ' + String(e && e.message || e).replace(/\.$/, '') + '.'); }
+  }
   var parts = { summary: '', atoms: '', refl: '', titles: {} };
   function render() {
     if(RV.fitHistory && !RV.fitHistory.viewing()){
       var checkpoint=RV.layout?RV.layout.record():RV.fitHistory.latest(S.calculation);
-      if(checkpoint)return RV.fitHistory.withResult(checkpoint,render);
-      dirty=false;parts={summary:'<p class="hint">No completed fit for this method. Configure it in Commands, then press FIT.</p>',atoms:'',refl:'',titles:{summary:'Selected result',atoms:'Atoms',refl:'Reflections'}};fill();return;
+      var only=function(html){dirty=false;parts={summary:html,atoms:'',refl:'',titles:{summary:'Selected result',atoms:'Atoms',refl:'Reflections'}};fill();};
+      if(checkpoint)return withRun(checkpoint,render,function(why){only('<p class="why">'+esc(why)+'</p>');});
+      only('<p class="hint">No completed fit for this method. Configure it in Commands, then press FIT.</p>');return;
     }
     var list = St.selected(), ph = St.currentPhase();
     dirty = false;
@@ -233,7 +239,7 @@ RV.results = (function () {
   }
   // the 3D view of the Rietveld model, drawn only while its block is open
   function renderStructure() {
-    if(RV.fitHistory && !RV.fitHistory.viewing()){var r=RV.layout?RV.layout.record():RV.fitHistory.latest(S.calculation);if(r)return RV.fitHistory.withResult(r,renderStructure);}
+    if(RV.fitHistory && !RV.fitHistory.viewing()){var r=RV.layout?RV.layout.record():RV.fitHistory.latest(S.calculation);if(r)return withRun(r,renderStructure,function(){});}   // render() says why
     var lay = layout(), host = lay && lay.querySelector('[data-res-part="structure"]');
     if (!host || !RV.rietveldStructure) return;
     if (S.calculation !== 'rietveld' || !RV.acc.isShown(host)) { RV.rietveldStructure.dispose(); host.innerHTML = ''; return; }
@@ -462,7 +468,7 @@ RV.results = (function () {
     ui.toast('Saved ' + ph.name + ' (' + kind + ') as a CIF: cell, space group, symmetry operations and atoms.', 'ok');
   }
   function save(kind) {
-    if(RV.fitHistory && !RV.fitHistory.viewing()){var checkpoint=RV.layout?RV.layout.record():RV.fitHistory.latest(S.calculation);if(!checkpoint){ui.toast('Select a completed fit before exporting results.','info');return;}return RV.fitHistory.withResult(checkpoint,function(){save(kind);});}
+    if(RV.fitHistory && !RV.fitHistory.viewing()){var checkpoint=RV.layout?RV.layout.record():RV.fitHistory.latest(S.calculation);if(!checkpoint){ui.toast('Select a completed fit before exporting results.','info');return;}return withRun(checkpoint,function(){save(kind);},function(why){ui.toast(why,'err');});}
     var list = St.selected();
     if (!list.length) { ui.toast('Select one or more datasets first.', 'warn'); return; }
     if(kind==='hkl'){

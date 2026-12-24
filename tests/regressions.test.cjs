@@ -1325,6 +1325,10 @@ test('charge-flipping and Wyckoff records have their own History quota, in numbe
   assert.deepEqual(counts(),[2,2,1]);
   h.solution('wy',wyRun(I,{log:log.concat(log)}));assert.deepEqual(counts(),[2,2,1]);
   assert.ok(fits.every(r=>h.find(r.id)),'a large structure run evicted a WPPF fit');
+  // each kind of search gets half of what the fits get, so that all three together still fit in a project file
+  h.solution('wy',wyRun(I,{log:log.slice(0,2000)}));h.solution('wy',wyRun(I,{log:log.slice(0,2000)}));assert.deepEqual(counts(),[2,2,2]);
+  h.solution('wy',wyRun(I,{log:log.slice(0,4000)}));assert.deepEqual(counts(),[2,2,1]);
+  fits.forEach(r=>{h.find(r.id).bytes=400000;});h.prune();assert.deepEqual(counts(),[2,2,1]);
 });
 test('the runs made from one extraction share it, in memory, in the size of History and in a project file', async () => {
   const a=fitted(),h=a.context.RV.fitHistory,I=extraction(a),n=300;a.state.setCalculation('wppf');a.ds.stats={ok:true,msg:'converged'};

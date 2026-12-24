@@ -250,8 +250,18 @@ RV.pdf = (function () {
     return d.bytes(title);
   }
   function report() {
-    if(RV.fitHistory && !RV.fitHistory.viewing()){var result=RV.layout && RV.layout.resultTab()==='solve'?RV.layout.record():RV.layout && RV.layout.resultTab()==='structure-results'?RV.layout.structureRecord():RV.fitHistory.latest(S.calculation);if(result)return RV.fitHistory.withResult(result,report);if(RV.layout && RV.layout.resultTab()==='solve'){ui.toast('Select a completed fit before exporting a report.','info');return;}}
-    var list = St.selected();
+    var list = null;
+    if (RV.fitHistory && !RV.fitHistory.viewing()) {
+      var tab = RV.layout && RV.layout.resultTab(), result = tab === 'solve' ? RV.layout.record() : tab === 'structure-results' ? RV.layout.structureRecord() : RV.fitHistory.latest(S.calculation);
+      if (result) {
+        try { return RV.fitHistory.withResult(result, report); }
+        catch (e) { ui.toast('The report could not be written: ' + ((e && e.message) || e), 'err'); return; }
+      }
+      if (tab === 'solve') { ui.toast('Select a completed fit before exporting a report.', 'info'); return; }
+      // a structure result without a run in History goes with the dataset it was made from, whatever is selected
+      if (tab === 'structure-results') { var made = RV.solve.sourceDataset(RV.layout.structureKind()); if (made) list = [made]; }
+    }
+    list = list || St.selected();
     if (!list.length) { ui.toast('Select one or more datasets first.', 'warn'); return; }
     var bytes;
     try { bytes = build(list); } catch (e) { ui.toast('The report could not be written: ' + ((e && e.message) || e), 'err'); return; }

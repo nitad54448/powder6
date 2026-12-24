@@ -63,6 +63,33 @@
     RV.cmd.undo();await frame();
     check(St.currentPhase().atoms.length===17 && /^C1 N1 - /m.test(St.currentPhase().restraints.text),'Undo lost the fragment or its restraints');
     record('Undo brings back the fragment with its restraints');
+
+    // Dataset → starting model: an atom that came onto a symmetry element, which is another site, keeps its coordinates,
+    // and so do the atoms that a constraint ties to it; a project with that model opens
+    const P4=St.makePhase({name:'Tetragonal',sg:St.resolveSG(99),cell:{a:4,b:4,c:4.1,alpha:90,beta:90,gamma:90},atoms:[{label:'Ba1',type:'Ba',x:.03,y:0,z:.1,occ:.5},{label:'Sr1',type:'Sr',x:.03,y:0,z:.1,occ:.5},{label:'Ti1',type:'Ti',x:.5,y:.5,z:.52}]});
+    St.setCalculation('rietveld');St.addPhase(P4);
+    const data=St.insertDatasets([St.makeDataset({name:'fitted',tth:[10,20,30],y:[1,2,1]})],{estimate:false,selectAll:true})[0],at=n=>P4.key+'.'+n,live=()=>St.phaseByKey(P4.key),before=live().atoms.map(a=>a.site.mult).join();
+    check(before==='4,4,1','The sites of the test phase: '+before);
+    async function take(rule,values){
+      live().constraints=[rule];Object.keys(values).forEach(n=>{S.datasets.find(d=>d.id===data.id).p[at(n)]=values[n];});
+      RV.app.showTab('phases');St.selectPhase(P4.key);await frame();q('#phase-body [data-act="model-from-dataset"]').click();await dialog();q('#dlg .btns .primary').click();await settle();
+      const text=q('#status-msg').textContent,read=St.prepareProject(await RV.project.unpack(await RV.project.pack()));
+      check(read.phases.find(p=>p.key===P4.key).atoms.map(a=>a.site.mult).join()===before,'The project gives the atoms other sites');
+      return text;
+    }
+    let said=await take({kind:'equiv',component:'x',atoms:['Ba1','Sr1'],mult:[1,1]},{'Ba1.x':.0004,'Sr1.x':.0004,'Ti1.z':.55});
+    check(live().v[at('Ba1.x')]===.03 && live().v[at('Sr1.x')]===.03 && live().v[at('Ti1.z')]===.55,'Atoms on the axis of their site were taken: '+JSON.stringify([live().v[at('Ba1.x')],live().v[at('Sr1.x')],live().v[at('Ti1.z')]]));
+    check(/Ba1, Sr1 were not taken/.test(said),'Nothing says which atoms were left: '+said);
+    live().v[at('Sr1.x')]=.27;said=await take({kind:'sum',component:'x',atoms:['Ba1','Sr1'],mult:[1,1],total:.3},{'Ba1.x':.0004,'Sr1.x':.2996});
+    check(live().v[at('Ba1.x')]===.03 && live().v[at('Sr1.x')]===.27 && /Ba1, Sr1 were not taken: Ba1 has come onto a symmetry element.*tied to it/.test(said),'Only one of two tied atoms was taken: '+JSON.stringify([live().v[at('Ba1.x')],live().v[at('Sr1.x')]])+' '+said);
+    said=await take({kind:'sum',component:'x',atoms:['Ba1','Sr1'],mult:[1,1],total:.3},{'Ba1.x':.05,'Sr1.x':.25});
+    check(live().v[at('Ba1.x')]===.05 && live().v[at('Sr1.x')]===.25 && !/not taken/.test(said),'Atoms that stay on their site were not taken: '+said);
+    record('Dataset → starting model keeps every atom on its site, with the atoms tied to it, and the project opens');
+    // a dataset whose cell is none (a length of 0 can be typed) is refused before anything is changed
+    const kept=JSON.stringify(live().v),undo=RV.history.count();S.datasets.find(d=>d.id===data.id).p[at('a')]=0;
+    q('#phase-body [data-act="model-from-dataset"]').click();await dialog();q('#dlg .btns .primary').click();await settle();said=q('#status-msg').textContent;
+    check(JSON.stringify(live().v)===kept && RV.history.count()===undo && /no valid cell/.test(said),'A cell of length 0 was taken, or nothing says why not: '+live().v[at('a')]+' '+said);
+    record('Dataset → starting model refuses a dataset without a valid cell');
     check(!errors.length,errors.join('; '));
     window.browserTestResult={ok:true,results};
   }catch(e){results.push({name:'failure',error:String(e.stack || e)});out.textContent=JSON.stringify(results,null,2);window.browserTestResult={ok:false,results};}

@@ -74,8 +74,9 @@ RV.solve = (function () {
   }
   /* The solution shown. SV.cf and SV.wy hold the live solution of each kind: that of the last search, or the one a
      project or Set in History brought back. A run of History chosen in the list of Results → Structure is shown in its
-     place, as a copy (solutionViews); so is the last run of a kind that has no live solution. chooseRun, shownRun and
-     sourceRun are the only places that decide it: the panels, the list, the report and the PDF all ask them. */
+     place, as a copy (viewOf) that no project saves; so is the last run of a kind that has no live solution. chooseRun,
+     shownRun and sourceRun are the only places that decide it, for the panels, the list, and the report and PDF made
+     from that tab. */
   var solutionSelection={},solutionViews={},inspectingSolution=false;
   // the solution each picture was drawn from: the 3D structures (cf, wy) and the density map (density)
   var drawn={};
@@ -94,11 +95,18 @@ RV.solve = (function () {
     var r=shownRun(k),id=r?null:SV[k] && SV[k].historyId;if(id)r=RV.fitHistory.find(id);
     return r && r.kind===k?r:null;
   }
+  // the copy of a run that is shown, one for each run: a choice made on it is still there after another run was viewed
+  function viewOf(r){
+    if(!solutionViews[r.id]){
+      Object.keys(solutionViews).forEach(function(id){if(!RV.fitHistory.find(id))delete solutionViews[id];});
+      solutionViews[r.id]=RV.fitHistory.solutionCopy(r.solution);
+    }
+    return solutionViews[r.id];
+  }
   // runs fn with the solution shown for k, and the extraction it was made from, in place of the live ones
   function withSolution(k,fn){
     var r=inspectingSolution?null:shownRun(k);if(!r)return fn();
-    if(!solutionViews[k] || solutionViews[k].source!==r.solution)solutionViews[k]={source:r.solution,value:RV.fitHistory.solutionCopy(r.solution)};
-    var before={value:SV[k],ints:SV.ints,dsId:SV.dsId,phaseKey:SV.phaseKey,shown:SV.shown},value=solutionViews[k].value;
+    var before={value:SV[k],ints:SV.ints,dsId:SV.dsId,phaseKey:SV.phaseKey,shown:SV.shown},value=viewOf(r);
     inspectingSolution=true;SV[k]=value;SV.ints=value.I;SV.dsId=value.I.dsId;SV.phaseKey=value.I.phaseKey;
     try{return fn();}finally{SV[k]=before.value;['ints','dsId','phaseKey','shown'].forEach(function(key){SV[key]=before[key];});inspectingSolution=false;}
   }
@@ -109,6 +117,20 @@ RV.solve = (function () {
     if(!d || !ph || !St.hasPhase(d,ph)){render();return false;}
     SV.phaseKey=ph.key;SV.dsId=chosenDs=d.id;SV.ints=I;cacheExtraction(d,I);
     render();return true;
+  }
+  /* Called before Set makes the run id the live solution of kind k: gives the function that brings back the one before,
+     for the undo of that Set. A search made since keeps its place. */
+  function putBack(k,id){
+    var before={solution:SV[k],ints:SV.ints,dsId:SV.dsId,phaseKey:SV.phaseKey,shown:SV.shown,chosen:chosenDs,extractions:Object.assign({},SV.extractions)};
+    return function(){
+      if(!SV[k] || SV[k].historyId!==id)return;
+      SV[k]=before.solution;['ints','dsId','phaseKey','shown'].forEach(function(key){SV[key]=before[key];});
+      chosenDs=before.chosen;Object.assign(SV.extractions,before.extractions);refresh();
+    };
+  }
+  // the dataset that the structure result k on screen was made from; null when it is gone, or when there is no result
+  function sourceDataset(k){
+    return withSolution(k,function(){var from=k==='sgt'?SV.sgt:k==='fo'?RV.fourier && RV.fourier.state.result:SV[k] && (SV[k].I || SV[k]);return from?St.byId(from.dsId):null;});
   }
   function renderSelectedSolution(k){
     if(k==='sgt'){renderSgtOut();return;}
@@ -132,6 +154,8 @@ RV.solve = (function () {
   // WebGPU exposes limits, not physical core counts. Reserve memory and
   // bound dispatches conservatively; workers retain runtime timeout/loss guards.
   var gpuBudget={checked:false,available:false,maxParticles:1536,maxGrid:64,note:'Checking WebGPU limits…'};
+  var gpuProbe=null;   // probeGPU() as init() started it: what it finds sets options that a project saves
+  function gpuReady(){return gpuProbe;}
   function budgetFor(limits) {
     var bytes=Math.min(limits.maxBufferSize || 134217728,limits.maxStorageBufferBindingSize || 134217728);
     var particles=Math.max(64,Math.min(1536,Math.floor(bytes/(32*3*2*4*3)),limits.maxComputeWorkgroupsPerDimension || 65535));
@@ -270,7 +294,9 @@ RV.solve = (function () {
   function intensityValues(ds,ph) {return JSON.stringify([ds.p,ds.inst,ds.fit,ds.phases,S.disabledPhases,ph?[ph.key,ph.sg.hall,ph.method,ph.profileType,ph.separatedProfile,ph.broadening,ph.poDir]:null]);}
   // I is the extraction of ds as it is now; stale: of values that ds no longer has.
   function cacheExtraction(ds,I,stale) {
-    SV.extractions[ds.id]=SV.extractions[ds.id+':'+I.phaseKey]={I:I,stats:ds.stats,values:stale?null:intensityValues(ds,St.phaseByKey(I.phaseKey))};
+    // The intensities of another fit take the place of those an attempt gave: an undo can bring its fit back, to be prepared again.
+    var key=ds.id+':'+I.phaseKey;if(preparationAttempts[key] && preparationAttempts[key].stats!==ds.stats)delete preparationAttempts[key];
+    SV.extractions[ds.id]=SV.extractions[key]={I:I,stats:ds.stats,values:stale?null:intensityValues(ds,St.phaseByKey(I.phaseKey))};
   }
   function prepared(ds,ph) {
     if(!ds || !ph)return null;
@@ -293,6 +319,8 @@ RV.solve = (function () {
   }
   function phase() { return St.phaseByKey(SV.phaseKey); }
   function dataset() { return St.byId(SV.dsId); }
+  // with one phase: the dataset chosen in the list while it holds the phase; otherwise the first selected one
+  function onlyDataset(){var chosen=St.byId(chosenDs);return St.hasPhase(chosen,S.phases[0])?chosen:St.first();}
   function pickDefaults() {
     var cur = St.currentPhase();
     if (!phase()) {
@@ -300,10 +328,8 @@ RV.solve = (function () {
       SV.phaseKey = cur && cur.method === 'wppf' ? cur.key : (w[0] || cur || {}).key || null;
     }
     if(S.phases.length===1){
-      // the dataset chosen in the list stays while it holds the phase; otherwise the first selected one
-      var only=S.phases[0],chosen=St.byId(chosenDs);if(!St.hasPhase(chosen,only)){chosenDs=null;chosen=null;}
-      var first=chosen || St.first();SV.phaseKey=only.key;SV.dsId=first ? first.id : null;
-      SV.ints=first && St.hasPhase(first,only)?prepared(first,only):null;
+      var only=S.phases[0],ds=onlyDataset(),holds=St.hasPhase(ds,only);if(!holds || ds.id!==chosenDs)chosenDs=null;
+      SV.phaseKey=only.key;SV.dsId=ds ? ds.id : null;SV.ints=holds?prepared(ds,only):null;
       return;
     }
     // a dataset that holds the phase: the first selected one, else the first of the list
@@ -607,7 +633,7 @@ RV.solve = (function () {
     // starts differ only by their seed.
     function startFailed(message){
       logTrial(null,message);run.failed.push({start:run.trial,error:message});run.done=run.trial;
-      if(!run.best && (!search || run.trial>=o.trials)){finishCf(message);return;}
+      if(!run.best && (!search || run.trial>=o.trials)){finishCf(run.failed.length>1?allFailed(run):message);return;}
       ui.log('Charge flipping, start '+run.trial+': '+message,'warn');
       if(run.trial<o.trials)trial();else trialsDone();
     }
@@ -683,7 +709,12 @@ RV.solve = (function () {
     run.stopped = true;
     if (run.stage === 'build') finishCf('Stopped before the sites were found.');
     else if (run.best) run.place();
-    else finishCf('Stopped before any random start finished.');
+    else finishCf(run.failed.length ? 'Stopped. ' + allFailed(run) : 'Stopped before any random start finished.');
+  }
+  // the random starts that ended all failed: how many, and each reason once
+  function allFailed(run) {
+    var n = run.failed.length, why = run.failed.map(function (x) { return clause(x.error); }).filter(function (m, i, a) { return a.indexOf(m) === i; });
+    return (n === 1 ? 'The random start that ended had failed' : 'All ' + n + ' random starts that ended had failed') + ': ' + why.join('; ') + '.';
   }
   function finishCf(err) {
     var run = SV.cfRun;
@@ -695,7 +726,7 @@ RV.solve = (function () {
     syncRun();
     var I = run.I, dt = ((performance.now() - run.t0) / 1000).toFixed(1);
     if (!run.best) {
-      SV.cf = { error: err || 'No map.', stamp: I.stamp };
+      SV.cf = { error: err || 'No map.', stamp: I.stamp, dsId: I.dsId };
       ui.toast('Charge flipping: ' + (err || 'no map.'), run.stopped ? 'info' : 'err');
       showLatest('cf');
       return;
@@ -949,7 +980,7 @@ RV.solve = (function () {
     }
     if (err || !r) {
       // the options (and so the seed) stay with a failed run, so it can be repeated exactly
-      SV.wy = { error: err || 'No structure.', stamp: run.I.stamp, log: run.log, o: run.o };
+      SV.wy = { error: err || 'No structure.', stamp: run.I.stamp, dsId: run.I.dsId, log: run.log, o: run.o };
       ui.toast('Wyckoff search: ' + (err || 'no structure.'), run.stopped ? 'info' : 'err');
       showLatest('wy');
       return;
@@ -974,8 +1005,9 @@ RV.solve = (function () {
   function chosenSol(R) { return R.sols[R.pick] || R.sols[0]; }
   // the structure of a source ('cf', 'wy') in the form of wyckoff_report.js, from the ticked sites; its formula unit and Z
   // are those of the run, not those in the form now
-  function structureOf(src,cf) {
-    var sites, z, label, R = cf || SV[src];
+  function structureOf(src,R) {   // R: the solution, when it is not the one on screen
+    var sites, z, label;
+    R = R || SV[src];
     if (src === 'cf' && R && R.sites) {
       sites = R.sites.filter(function (s) { return s.use && s.element; }).map(function (s) { return { rank: s.rank, element: capEl(s.element), x: s.x, y: s.y, z: s.z, wyckoff: s.wyck, multiplicity: s.mult }; });
       z = R.Z || null;
@@ -990,15 +1022,6 @@ RV.solve = (function () {
     var I = R.I, got = symopsFor(I.sg);
     return { cell: I.cell, sites: sites, spaceGroup: { number: I.sg.number, symbol: I.sg.symbol, hall: I.sg.hall }, opMatrices: got.error ? null : got.symops,
              symops: got.error ? [] : got.symops.map(function (o) { return o.xyz; }).filter(Boolean), source: src === 'cf' ? 'charge-flipping' : 'wyckoff', label: label, I: I, z: z, formula: R.formula };
-  }
-  function show(src) {
-    if(RV.layout)RV.layout.structureResult(src);
-    var st = structureOf(src);
-    if (!st) { ui.toast(src === 'cf' ? 'Tick at least one site with an element type.' : 'No structure from the Wyckoff search yet.', 'warn'); return; }
-    SV.shown = src;
-    RV.acc.open('wppf-' + src); RV.acc.open(src + '-struct');
-    renderStruct(src);
-    var host = $('#sv-' + src + '-st'); if (host && host.scrollIntoView) host.scrollIntoView({ block: 'nearest' });
   }
   function saveCif(src) {
     var st = structureOf(src);
@@ -1028,17 +1051,17 @@ RV.solve = (function () {
   }
   // the sites replace the atoms of the phase, in every dataset; optionally the phase goes to Rietveld
   async function exportTo(src) {
-    var cf=SV.cf,namingFormula;
-    if(src==='cf' && cf && cf.nameFromFormula){
+    var R=SV[src],namingFormula;
+    if(src==='cf' && R && R.nameFromFormula){
       // Transfer uses the current command inputs, including when inspecting an older result.
       namingFormula=$('#sv-formula-cf').value.trim();
       if(!parseFormula(namingFormula)){ui.toast('Give a valid formula unit in Commands → Structure, or uncheck Name them from the formula to keep the edited element types.','warn');return;}
-      cf=Object.assign({},cf,{sites:cf.sites.filter(function(s){return s.use;}).map(function(s){return Object.assign({},s);})});
-      assignCf(cf,namingFormula,typedZ($('#sv-z-cf').value));
+      R=Object.assign({},R,{sites:R.sites.filter(function(s){return s.use;}).map(function(s){return Object.assign({},s);})});
+      assignCf(R,namingFormula,typedZ($('#sv-z-cf').value));
       // Naming is a transfer option. Preserve the selected sites and the saved result.
-      cf.sites.forEach(function(s){s.use=true;});
+      R.sites.forEach(function(s){s.use=true;});
     }
-    var st = structureOf(src,cf);
+    var st = structureOf(src,R);
     if(st && namingFormula)st.formula=namingFormula;
     if (!st) { ui.toast(src === 'cf' ? 'Tick at least one site with an element type.' : 'No structure to export.', 'warn'); return; }
     var ph = St.phaseByKey(st.I.phaseKey);
@@ -1219,7 +1242,7 @@ RV.solve = (function () {
             field('sv-cf-threshold', 'Threshold δ (σ)', o.cf.threshold, 'Density below δ, in standard deviations of the map, is flipped.', 'class="num" data-cf="threshold" inputmode="decimal"') +
             field('sv-cf-iterations', 'Cycles', o.cf.iterations, '', 'class="num" data-cf="iterations" inputmode="numeric"') +
             field('sv-cf-trials', 'Random starts', o.cf.trials, 'The best R is kept. 1–128 starts; adaptive mode uses 6–128 starts across three settings.', 'class="num" data-cf="trials" inputmode="numeric"') +
-            field('sv-cf-seed', 'Seed', o.cf.seed, 'Blank draws a new seed each run and reports it in the Log and in History; type one to repeat a run exactly.', 'class="num" data-cf="seed" placeholder="New" inputmode="numeric"') +
+            field('sv-cf-seed', 'Seed', o.cf.seed, 'Blank draws a new seed each run and reports it in the Log and in History; type one to repeat a run exactly, on the same computer.', 'class="num" data-cf="seed" placeholder="New" inputmode="numeric"') +
             field('sv-cf-symLambda', 'Symmetry in the loop', o.cf.symLambda, '0: none (P1), 1: strict.', 'class="num" data-cf="symLambda" inputmode="decimal"') +
             field('sv-cf-weakFraction', 'Weak reflections', o.cf.weakFraction, 'Fraction (0–0.33) of the weakest whose phase is shifted by π/2 instead (Oszlányi and Sütő 2005).', 'class="num" data-cf="weakFraction" inputmode="decimal"') +
             select('sv-cf-weakGrouping', 'Weak, by', o.cf.weakGrouping, [['cluster', 'overlap cluster'], ['individual', 'reflection']], '', 'data-cf="weakGrouping"') +
@@ -1253,7 +1276,7 @@ RV.solve = (function () {
             field('sv-wy-particles', 'Particles', o.wy.particles, 'Trial structures held at once ('+WL.particles[0]+'–'+gpuBudget.maxParticles+'). Default is 33% of the conservative hardware budget.', 'class="num" data-wy="particles" inputmode="numeric"') +
             field('sv-wy-iterations', 'Iterations', o.wy.iterations, WL.iterations[0] + '–' + WL.iterations[1] + '. When the assignments need more than ' + WL.fullWaves + ' waves, each is first screened for ' + Math.round(100 * WL.screenFraction) + ' % of them.', 'class="num" data-wy="iterations" inputmode="numeric"') +
             field('sv-wy-restarts', 'Restarts', o.wy.restarts, 'Positive whole number. Each full-search wave runs this many starts; screening uses one.', 'class="num" data-wy="restarts" inputmode="numeric"') +
-            field('sv-wy-seed', 'Seed', o.wy.seed, 'Blank draws a new seed each run and reports it in the Log and in History; type one to repeat a search exactly.', 'class="num" data-wy="seed" placeholder="New" inputmode="numeric"') +
+            field('sv-wy-seed', 'Seed', o.wy.seed, 'Blank draws a new seed each run and reports it in the Log and in History; type one to repeat a search exactly, on the same computer.', 'class="num" data-wy="seed" placeholder="New" inputmode="numeric"') +
             field('sv-wy-minContact', 'Shortest contact (Å)', o.wy.minContact, 'A structure with two unlike atoms closer than this is rejected.', 'class="num" data-wy="minContact" inputmode="decimal"') +
             field('sv-wy-shapeWeight', 'Shape weight', o.wy.shapeWeight, 'How strongly the angles of shaped shells (tet, oct…) count, as a multiple of the bond penalty: 0 off, 1 default, up to ' + WL.shapeWeight[1] + '.', 'class="num" data-wy="shapeWeight" inputmode="decimal"') +
             field('sv-wy-polyMoves', 'Polyhedron moves (%)', o.wy.polyMoves, POLY_HELP, 'class="num" data-wy="polyMoves" inputmode="numeric"') +
@@ -1401,7 +1424,7 @@ RV.solve = (function () {
     var el = $('#sv-cf-out');
     if (!el) return;
     var R = SV.cf, sitesEl = $('#sv-cf-sites'), sum = $('#sv-cf-sum'), nEl = $('#sv-cf-sites-n');
-    function noMap(msg) { var dh=$('#sv-cf-density'),dn=$('#sv-cf-density-none');if(dh)dh.hidden=true;if(dn){dn.hidden=false;dn.textContent='Run charge flipping to see its electron density.';} if(typeof Density3D !== 'undefined') Density3D.dispose(); el.innerHTML = msg; if (sitesEl) sitesEl.innerHTML = '<p class="hint">No charge-flipping sites yet.</p>'; if (sum) sum.textContent = ''; if (nEl) nEl.textContent = ''; }
+    function noMap(msg) { var dh=$('#sv-cf-density'),dn=$('#sv-cf-density-none');if(dh)dh.hidden=true;if(dn){dn.hidden=false;dn.textContent='Run charge flipping to see its electron density.';} if(typeof Density3D !== 'undefined' && RV.layout.structureKind()!=='fo') Density3D.dispose(); el.innerHTML = msg; if (sitesEl) sitesEl.innerHTML = '<p class="hint">No charge-flipping sites yet.</p>'; if (sum) sum.textContent = ''; if (nEl) nEl.textContent = ''; }
     if (!R) { noMap(SV.ints ? '' : '<p class="hint">Fit by WPPF; intensity uncertainties are prepared automatically.</p>'); return; }
     if (R.error) { noMap('<p class="sv-warn">' + esc(R.error) + '</p>'); return; }
     var b = R.best, st = R.structure, rep = b.reflections || {};
@@ -1418,7 +1441,7 @@ RV.solve = (function () {
     if(R.search)el.innerHTML+=cfSearchHTML(R);
     if (sum) sum.textContent = 'best R ' + f(b.bestR, 4) + (R.sites.length ? ', ' + plural(R.sites.length, 'site') : '');
     if (nEl) nEl.textContent = R.sites.length ? plural(R.sites.length, 'peak') + ' in the asymmetric unit' + (R.Z ? ', Z = ' + (+R.Z.toFixed(2)) + ' from the formula' : '') : '';
-    if (sitesEl) sitesEl.innerHTML = (R.sites.length ? cfSitesTable(R) +
+    if (sitesEl) sitesEl.innerHTML = (R.sites.length ? viewNote() + cfSitesTable(R) +
         '<p><label class="chk" title="Assign element types from the formula when copying atoms to the phase"><input type="checkbox" id="sv-cf-assign"'+(R.nameFromFormula?' checked':'')+'> Name them from the formula</label></p><p class="hint">Applied when copying atoms to the phase; uncheck to keep the edited element types. The selected sites are preserved.</p>' +
         '<p class="buttons sv-actions">' +
         '<button type="button" class="primary" data-sv="cf-export" title="The ticked sites become the atoms of the phase">Atoms to the phase…</button><button type="button" data-sv="cf-cif">Save CIF…</button></p>' +
@@ -1427,6 +1450,8 @@ RV.solve = (function () {
     spark($('#sv-cf-spark'), R.best.rHistory);
     renderDensityMap();
   }
+  // on a run shown from History: its copy takes choices (sites, elements, Z), and no project saves them
+  function viewNote() { return inspectingSolution ? '<p class="hint">This is a run of History: what is chosen here is not saved with the project. Press Set on the run in History to work on it.</p>' : ''; }
   function cfSearchHTML(R){
     var search=R.search,rows=search.trials || [],best=rows.find(function(r){return r.start===R.bestTrial;}),other=new Set(),compared=new Set(),agree=new Set();
     rows.forEach(function(r){if(r.error || best && r.seed===best.seed)return;other.add(r.seed);if(Number.isFinite(r.mapCorrelation)){compared.add(r.seed);if(r.mapCorrelation>=search.mapAgreementThreshold)agree.add(r.seed);}});
@@ -1511,7 +1536,7 @@ RV.solve = (function () {
         (sol.ranked === false ? '<dt>Caution</dt><dd class="sv-warn">Unranked: ' + f(sol.obsPerParam, 2) + ' effective observations per free parameter. One candidate among several, not a solution.</dd>' : '') +
         '<dt>Intensities</dt><dd>' + esc(R.n + '; ' + R.note) + '</dd><dt>Time</dt><dd>' + esc(R.seconds) + ' s</dd></dl>';
     if (R.sols.length > 1) {
-      h += '<h3>One solution per Z</h3><div class="table-wrap"><table class="grid compact"><thead><tr><th></th><th>Z</th><th>ρ g/cm³</th><th>wR(F²)</th><th>Assignment</th><th>Atoms</th></tr></thead><tbody>' +
+      h += '<h3>One solution per Z</h3>' + viewNote() + '<div class="table-wrap"><table class="grid compact"><thead><tr><th></th><th>Z</th><th>ρ g/cm³</th><th>wR(F²)</th><th>Assignment</th><th>Atoms</th></tr></thead><tbody>' +
         R.sols.map(function (s, i) {
           return '<tr' + (i === R.pick ? ' class="best"' : '') + '><td><input type="radio" name="sv-wy-pick" data-wypick="' + i + '"' + (i === R.pick ? ' checked' : '') + ' aria-label="Solution with Z = ' + esc(s.z) + '"></td><td>' + esc(s.z) + '</td><td>' + f(s.rho, 2) + '</td><td>' +
                  (s.refinement && Number.isFinite(s.refinement.R) ? pct(s.refinement.R) : 'not refined') + '</td><td>' + esc(prettyAssign(s.assignment)) + screenedTag(s) + '</td><td>' + esc(s.nAtoms != null ? s.nAtoms : (s.sites || []).length) + '</td></tr>';
@@ -1552,7 +1577,7 @@ RV.solve = (function () {
   // one object per shown structure, so the view (rotation, hidden sites) survives a re-render (wyckoff_report.js keys its state on it)
   var stCache = {};
   function cachedStructure(st) {
-    var key = st.source + '|' + st.label + '|' + st.sites.map(function (s) { return s.element + s.x.toFixed(4) + s.y.toFixed(4) + s.z.toFixed(4); }).join(';');
+    var key = JSON.stringify([st.source, st.label, st.cell, st.spaceGroup, st.z, st.formula]) + st.sites.map(function (s) { return s.element + s.x.toFixed(4) + s.y.toFixed(4) + s.z.toFixed(4); }).join(';');
     if (!stCache[st.source] || stCache[st.source].key !== key) stCache[st.source] = { key: key, st: st };
     return stCache[st.source].st;
   }
@@ -1580,12 +1605,10 @@ RV.solve = (function () {
       case 'density-map': saveDensityMap(); break;
       case 'density-png': { var cv=$('#sv-density-canvas');if(cv){var a=document.createElement('a');a.href=cv.toDataURL('image/png');a.download='cf_density_'+ui.fileStamp()+'.png';a.click();}break; }
       case 'cf-run': runCf(); break;
-      case 'cf-show': show('cf'); break;
       case 'cf-export': exportTo('cf'); break;
       case 'cf-cif': saveCif('cf'); break;
       case 'wy-run': runWy(); break;
       case 'wy-helper': if(RV.wyHelper)RV.wyHelper.open(); break;
-      case 'wy-show': show('wy'); break;
       case 'wy-export': exportTo('wy'); break;
       case 'wy-cif': saveCif('wy'); break;
     }
@@ -1618,8 +1641,8 @@ RV.solve = (function () {
       saveOpts();renderCfPlan();syncAble();return;
     }
     if ((k = t.getAttribute('data-wy'))) { if(k==='particles')SV.opts.wy.particlesAuto=false; SV.opts.wy[k] = t.tagName === 'TEXTAREA' ? t.value : t.value.trim(); saveOpts(); if (k === 'constraints' || /^rho/.test(k)) { renderWyStatus(); renderDensity(); } return; }
-    if (t.hasAttribute('data-cfuse')) { var s = SV.cf.sites[+t.getAttribute('data-cfuse')]; s.use = t.checked; t.closest('tr').classList.toggle('off', !s.use); renderDensityMap(); renderStruct('cf'); return; }
-    if (t.hasAttribute('data-cfel')) { var s2 = SV.cf.sites[+t.getAttribute('data-cfel')], el = St.elementOf(t.value) || t.value.trim(); s2.element = el; t.value = el; SV.cf.nameFromFormula=false;$('#sv-cf-assign').checked=false;if((SV.cf.unplaced || []).length){SV.cf.unplaced=[];renderCfOut();}renderStruct('cf');return; }
+    if (t.hasAttribute('data-cfuse')) { var s = SV.cf.sites[+t.getAttribute('data-cfuse')]; s.use = t.checked; t.closest('tr').classList.toggle('off', !s.use); drawn.density = null; renderDensityMap(); renderStruct('cf'); return; }
+    if (t.hasAttribute('data-cfel')) { var s2 = SV.cf.sites[+t.getAttribute('data-cfel')], el = St.elementOf(t.value) || t.value.trim(); s2.element = el; t.value = el; SV.cf.nameFromFormula=false;$('#sv-cf-assign').checked=false;if((SV.cf.unplaced || []).length){SV.cf.unplaced=[];renderCfOut();}drawn.density=null;renderDensityMap();renderStruct('cf');return; }
     if (t.hasAttribute('data-wypick')) { SV.wy.pick = +t.getAttribute('data-wypick'); renderWyOut(); renderStruct('wy'); }
   }
   // the formula unit and Z appear under both charge flipping and the Wyckoff search: one value
@@ -1643,13 +1666,12 @@ RV.solve = (function () {
     function has(k) { return !kind || kind === k; }
     function from(I) { L.push('intensities\t' + I.det.length + ' WPPF intensities of ' + I.phaseName + ' (' + I.sg.symbol + ') in ' + I.dsName + ', extracted ' + I.stamp + (I.nVar ? ', sigma with ' + I.nVar + ' parameters integrated out' : '')); }
     function sites(st) {
-      if (!st) return;
-      L.push('site\telement\tWyckoff\tx\ty\tz\tmult');
+      L.push('', 'site\telement\tWyckoff\tx\ty\tz\tmult');   // the PDF sets a block of lines in columns: a table is a block of its own
       labelled(st.sites).forEach(function (s) { L.push([s.label, s.element, s.wyckoff || '', f(s.x, 5), f(s.y, 5), f(s.z, 5), s.multiplicity].join('\t')); });
     }
     if (has('sgt') && T && !T.error) {
       L.push('', '### Space-group test (Markvardsen et al. 2001), ' + T.n + ' intensities, Laue class ' + T.laue + ', fitted in ' + RV.sgtest.label(T.fitRec));
-      L.push('intensities\tof ' + T.phaseName + ' (' + T.sgSymbol + ') in ' + T.dsName + ', extracted ' + T.stamp);
+      L.push('intensities\tof ' + T.phaseName + ' (' + T.sgSymbol + ') in ' + T.dsName + ', extracted ' + T.stamp, '');
       T.rows.slice(0, 8).forEach(function (r, i) {
         L.push((i + 1) + '\t' + r.recs.slice(0, 4).map(RV.sgtest.label).join(', ') + (r.recs.length > 4 ? ' +' + (r.recs.length - 4) : '') + '\tabsent ' + r.m + (r.untested ? ' (untested ' + r.untested + ')' : '') + '\tp = ' + (r.p >= 1e-3 ? (100 * r.p).toFixed(2) + ' %' : r.p.toExponential(2)));
       });
@@ -1661,15 +1683,17 @@ RV.solve = (function () {
       L.push(cf.note);
       if (cf.err) L.push(cfEnding(cf));
       if (cf.failed.length) L.push('Failed starts: ' + failedStarts(cf) + '.');
-      if(cf.search){L.push('Adaptive search\t'+cfQualityText(cf.search.quality),'Selection\t'+cf.search.selectionRule,'start\tseed\tdelta/sigma\tweak fraction\tsymmetry\tCF R\tmap correlation');cf.search.trials.forEach(function(r){L.push([r.start,r.seed,r.threshold,r.weakFraction,r.symLambda,r.error || r.bestR,r.mapCorrelation==null?'not compared':r.mapCorrelation].join('\t'));});}
-      if (cf.sites.length) sites(structureOf('cf')); else L.push('No sites. ' + sentence(noSitesWhy(cf)));
+      if(cf.search){L.push('Adaptive search\t'+cfQualityText(cf.search.quality),'Selection\t'+cf.search.selectionRule,'','start\tseed\tdelta/sigma\tweak fraction\tsymmetry\tCF R\tmap correlation');cf.search.trials.forEach(function(r){L.push([r.start,r.seed,r.threshold,r.weakFraction,r.symLambda,r.error || f(r.bestR,4),r.mapCorrelation==null?'not compared':f(r.mapCorrelation,3)].join('\t'));});}
+      var placed = structureOf('cf');
+      if (placed) sites(placed); else L.push(cf.sites.length ? 'No site is ticked with an element.' : 'No sites. ' + sentence(noSitesWhy(cf)));
     }
     if (has('wy') && wy && wy.error) L.push('', '### Wyckoff search: no result', sentence(wy.error));
     else if (has('wy') && wy) {
       var sol = chosenSol(wy), stop = stopNote(sol, wy);
       L.push('', '### Wyckoff search: ' + wy.formula + (Number.isFinite(sol.z) ? ', Z = ' + sol.z : '') + ', ' + prettyAssign(sol.assignment) + ', wR(F2) = ' + pct(sol.refinement && sol.refinement.R) + (stop ? ' (' + stop.charAt(0).toLowerCase() + stop.slice(1, -1) + ')' : '') + (sol.screenedOnly ? ' (not fully searched: ' + SCREENED_TIP.charAt(0).toLowerCase() + SCREENED_TIP.slice(1, -1) + ')' : ''));
       from(wy.I);
-      sites(structureOf('wy'));
+      var found = structureOf('wy');
+      if (found) sites(found);
     }
     if (SV.ints && !L.length) from(SV.ints);
     if (!L.length) return { lines: [], image: null };
@@ -1704,7 +1728,10 @@ RV.solve = (function () {
   function archive(includeDensity,extraction){
     function name(I){return I && extraction?extraction(I):I;}
     function whole(v){return v?Object.assign({},v,{I:name(v.I)}):v;}
-    return JSON.parse(JSON.stringify({cf:whole(SV.cf),wy:whole(SV.wy),ints:name(SV.ints),sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:SV.dsId,phaseKey:SV.phaseKey,
+    // With one phase, the dataset that the tab takes now: SV.dsId is the one it took last, maybe for another selection,
+    // and restoreArchive would read that as a choice.
+    var ds=S.phases.length===1?onlyDataset():dataset();
+    return JSON.parse(JSON.stringify({cf:whole(SV.cf),wy:whole(SV.wy),ints:name(SV.ints),sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:ds?ds.id:null,phaseKey:SV.phaseKey,
       // The values of the dataset changed since the extraction: restoreArchive would compare it with those changed values,
       // which are the ones saved, and take it as current.
       intsStale:!!staleNote()},function(k,v){if(!includeDensity && k==='map' && (Array.isArray(v)||ArrayBuffer.isView(v)))return undefined;return ArrayBuffer.isView(v)?Array.from(v):v;}));
@@ -1721,11 +1748,12 @@ RV.solve = (function () {
     need(T==null || plain(T) && (typeof T.error==='string' || test(T)),'the space-group test');
     [['cf','charge-flipping'],['wy','Wyckoff']].forEach(function(k){var v=value[k[0]];need(v==null || plain(v) && (typeof v.error==='string' || H.validSolution(k[0],v)),'the '+k[1]+' solution');});
   }
-  /* A fingerprint of the archived solution state, for the saved-state comparison in RV.project: the same values
-     archive() carries, mixed into a 32-bit hash instead of being copied and stringified. Cloning the archive there
-     cost a second copy of every reflection table and of the WPPF precision block on every save and every leave-page
-     check -- tens of megabytes with a solved structure, on the one path that must be cheap. Density maps are left out,
-     exactly as archive(false) leaves them out. */
+  /* A fingerprint of the archived solution state, for the saved-state comparison in RV.project: the values archive()
+     carries that a result or a choice on it gives, mixed into a 32-bit hash instead of being copied and stringified.
+     Cloning the archive there cost a second copy of every reflection table and of the WPPF precision block on every save
+     and every leave-page check -- tens of megabytes with a solved structure, on the one path that must be cheap. Density
+     maps are left out, exactly as archive(false) leaves them out, and so is what looking at the project sets by itself:
+     the phase and dataset taken in the Structure tab, the structure shown, and the intensities prepared there. */
   function archiveFingerprint(){
     var buf=new ArrayBuffer(8),f64=new Float64Array(buf),u32=new Uint32Array(buf),h=0x811c9dc5|0;
     function mix(x){h=Math.imul(h^(x|0),16777619)|0;}
@@ -1753,7 +1781,7 @@ RV.solve = (function () {
         text(keys[k]);walk(v[keys[k]]);
       }
     }
-    walk({cf:SV.cf,wy:SV.wy,ints:SV.ints,sgt:SV.sgt,shown:SV.shown,opts:SV.opts,dsId:SV.dsId,phaseKey:SV.phaseKey});
+    walk({cf:SV.cf,wy:SV.wy,sgt:SV.sgt,opts:SV.opts});
     return 'fnv:'+(h>>>0).toString(16);
   }
   function restoreArchive(value,options){
@@ -1763,6 +1791,8 @@ RV.solve = (function () {
     solutionSelection={};solutionViews={};inspectingSolution=false;drawn={};
     value=value || {};
     ['cf','wy','ints','dsId','phaseKey','shown','sgt'].forEach(function(k){if(value[k]!==undefined)SV[k]=value[k];});
+    // with one phase, a dataset other than the first selected one was chosen in the list, and stays chosen (onlyDataset)
+    if(S.phases.length===1 && SV.dsId!==(St.first() || {}).id)chosenDs=SV.dsId;
     // A saved copy keeps only what has the type of the defaults: a hand-edited file cannot put an object in a number.
     SV.opts=cleanOpts(value.opts);
     var d=SV.ints && St.byId(SV.ints.dsId);
@@ -1780,7 +1810,7 @@ RV.solve = (function () {
   function init() {
     SV.opts = loadOpts();
     clearEmptyComposition();
-    probeGPU();
+    gpuProbe=probeGPU();
     var host = $('#work');
     host.addEventListener('click', onClick);
     host.addEventListener('change', onChange);
@@ -1810,5 +1840,5 @@ RV.solve = (function () {
   }
 
   return { init: init, running: running, stop: stop, report: report, render: render, saveHkl:saveHkl, hklWhy:hklWhy, staleNote:staleNote, autoExtract:autoExtract, probeGPU:probeGPU, budgetFor:budgetFor, gpuBudget:gpuBudget, state: SV, cfDensityData: cfDensityData, renderDensityMap: renderDensityMap, symopsFor: symopsFor, parseFormula: parseFormula,
-           validateConstraints: validateConstraints, assignCf: assignCf,chooseRun:chooseRun,selectedRun:selectedRun,sourceRun:sourceRun,renderSelectedSolution:renderSelectedSolution,adoptSolution:adoptSolution,reportSelected:reportSelected,archive:archive,archiveFingerprint:archiveFingerprint,checkArchive:checkArchive,restoreArchive:restoreArchive,exportTo:exportTo,wyStop:wyStop,wyStatus:wyStatus,wyStopSummary:wyStopSummary,stopNote:stopNote };
+           validateConstraints: validateConstraints, assignCf: assignCf,chooseRun:chooseRun,selectedRun:selectedRun,sourceRun:sourceRun,renderSelectedSolution:renderSelectedSolution,adoptSolution:adoptSolution,putBack:putBack,sourceDataset:sourceDataset,gpuReady:gpuReady,reportSelected:reportSelected,archive:archive,archiveFingerprint:archiveFingerprint,checkArchive:checkArchive,restoreArchive:restoreArchive,exportTo:exportTo,wyStop:wyStop,wyStatus:wyStatus,wyStopSummary:wyStopSummary,stopNote:stopNote };
 })();
