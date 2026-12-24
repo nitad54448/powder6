@@ -1,6 +1,5 @@
 /*  Powder 6: start-up and the frame of the page: the tabs, the side panel and its grip, the theme, the command line,
- *  keys, drag and drop; the space groups (sg/all.json, js/sg_engine.js), the scattering factors (scatters/) and the
- *  default peak shapes (Voigt_default.json, TCH_default.json, Split_default.json next to the page).
+ *  keys, drag and drop; the space groups (sg/all.json, js/sg_engine.js) and the scattering factors (scatters/).
  */
 (function () {
   'use strict';
@@ -196,9 +195,6 @@
   async function loadDatabases() {
     S.sgLoading = true;
     var notes = [];
-    // Started first and awaited last: three small local files, whose values are part of every saved project. RV.project
-    // waits on the same promise, so no save can be compared against a document they have not reached yet.
-    var presets = RV.cmd.loadDefaultPresets();
     try {
       var resp = await fetch('sg/all.json');
       if (!resp.ok) throw new Error('sg/all.json: HTTP ' + resp.status);
@@ -230,8 +226,6 @@
       ui.toast('The scattering factors are not loaded (' + ((e && e.message) || e) + '): Rietveld calculations are unavailable until they are.', 'err');
     }
     RV.bus.emit('tables');
-    var got = await presets;
-    if (got.length) notes.push('default peak shapes ' + got.join(', '));
     return notes;
   }
 
@@ -287,7 +281,7 @@
       else if (e.key === 'ArrowDown') { if (hi < hist.length) { hi++; cl.value = hist[hi] || ''; e.preventDefault(); } }
     });
 
-    // files dropped on the window: patterns, structure CIFs, projects and peak-shape presets
+    // files dropped on the window: patterns, structure CIFs, projects and instrument calibrations
     var depth = 0;
     function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
     window.addEventListener('dragenter', function (e) { if (hasFiles(e)) { depth++; document.body.classList.add('dropping'); } });

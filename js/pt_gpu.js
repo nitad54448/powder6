@@ -56,40 +56,27 @@
             return 'metric(' + [a,b,c,al,be,ga].join(',') + ')';
         }
         function widths(P, D, d, name, side) {
-            const sep = C.usesSeparatedProfile(P.def), type = sep ? D.def.resolutionType : P.def.profileType;
-            const instrument = new Map(C.instrumentProfileParams(type));
-            const get = (n, def = 0) => sep && instrument.has(n) ? param(d,'inst.'+n,instrument.get(n)) : P.profNames.includes(n) ? param(d,P.prefix+n,def) : f(def);
+            const type = D.def.resolutionType, instrument = new Map(C.instrumentProfileParams(type));
+            const get = (n, def = 0) => instrument.has(n) ? param(d,'inst.'+n,instrument.get(n)) : P.profNames.includes(n) ? param(d,P.prefix+n,def) : f(def);
             const suffix = side || '', split = type === 'split_pvoigt';
-            let code = '', sigma, gamma;
-            if (sep) {
-                const broad = C.broadeningConfig(P.def.broadening);
-                code += `let nh = normalize(g.cart*h); var invSize = 1.0/max(0.001,${get('size',1)}); var strain = max(0.0,${get('strain')});\n`;
-                if (broad.size === 'uniaxial') code += `let sc = angle2(g,nh,${vec(broad.sizeAxis)}); invSize=sqrt((1.0-sc)/sq(max(0.001,${get('size',1)}))+sc/sq(max(0.001,${get('sizeAxial',1)})));\n`;
-                if (broad.size === 'ellipsoid') code += `var nhp=nh; nhp=rotate(nhp,2u,-${get('rotC')}*RAD); nhp=rotate(nhp,1u,-${get('rotB')}*RAD); nhp=rotate(nhp,0u,-${get('rotA')}*RAD); invSize=length(nhp/vec3<f32>(max(0.001,${get('size',1)}),max(0.001,${get('sizeB',1)}),max(0.001,${get('sizeC',1)})));\n`;
-                if (broad.strain === 'uniaxial') code += `let ec=angle2(g,nh,${vec(broad.strainAxis)}); let ei=max(0.0,${get('strain')}); let ea=max(0.0,${get('strainAxial')}); strain=ei*ea/max(1e-30,sqrt(ei*ei*ec+ea*ea*(1.0-ec))); if(ec<=1e-14){strain=ei;}else if(ec>=1.0-1e-7){strain=ea;}\n`;
-                if (broad.strain === 'stephens') {
-                    const basis = gsasStephensBasis(P.def.ops);
-                    const terms = (basis || gsasStrainKeys(P.def.system,P.def.uniqueAxis).map(n => {
-                        const key = n.slice(1), weight = key.includes('4') ? 1 : key.includes('3') ? 2 : key.includes('0') ? 3 : 4;
-                        return {name:n,coeff:GSAS_QUARTIC.map(k => k === key ? weight : 0)};
-                    })).map(t => product(get(t.name), sum(t.coeff.flatMap((v,i) => v ? [product(f(v),mono(GSAS_QUARTIC[i]))] : []))));
-                    code += `strain=spacing*spacing*sqrt(max(0.0,${sum(terms)}));\n`;
-                }
-                code += `let sg=1.8*lam*invSize/(PI*ct); let eg=0.018*strain*tt/PI; let sm=clamp(${get('sizeMix',1)},0.0,1.0); let em=clamp(${get('strainMix',1)},0.0,1.0);\n`;
-                sigma = `${get('U'+suffix)}*tt*tt+${get('V'+suffix)}*tt+${get('W'+suffix)}+(sq(sg*(1.0-sm))+sq(eg*(1.0-em)))/(8.0*log(2.0))`;
-                gamma = `${get('X'+suffix)}/ct+${split ? '0.0' : get('Y')+'*tt+'+get('Z')}+sg*sm+eg*em`;
-            } else {
-                const simple = type === 'simple_pvoigt';
-                sigma = `${get((simple || split ? 'GU' : 'U')+suffix)}*tt*tt+${get((simple || split ? 'GV' : 'V')+suffix)}*tt+${get((simple || split ? 'GW' : 'W')+suffix)}` + (simple ? `+${get('GP')}/max(1e-9,cs*cs)` : '');
-                gamma = `${get((simple || split ? 'LX' : 'X')+suffix)}/ct` + (!simple && !split ? '+'+get('Y')+'*tt' : '');
+            let code = '';
+            const broad = C.broadeningConfig(P.def.broadening);
+            code += `let nh = normalize(g.cart*h); var invSize = 1.0/max(0.001,${get('size',1)}); var strain = max(0.0,${get('strain')});\n`;
+            if (broad.size === 'uniaxial') code += `let sc = angle2(g,nh,${vec(broad.sizeAxis)}); invSize=sqrt((1.0-sc)/sq(max(0.001,${get('size',1)}))+sc/sq(max(0.001,${get('sizeAxial',1)})));\n`;
+            if (broad.size === 'ellipsoid') code += `var nhp=nh; nhp=rotate(nhp,2u,-${get('rotC')}*RAD); nhp=rotate(nhp,1u,-${get('rotB')}*RAD); nhp=rotate(nhp,0u,-${get('rotA')}*RAD); invSize=length(nhp/vec3<f32>(max(0.001,${get('size',1)}),max(0.001,${get('sizeB',1)}),max(0.001,${get('sizeC',1)})));\n`;
+            if (broad.strain === 'uniaxial') code += `let ec=angle2(g,nh,${vec(broad.strainAxis)}); let ei=max(0.0,${get('strain')}); let ea=max(0.0,${get('strainAxial')}); strain=ei*ea/max(1e-30,sqrt(ei*ei*ec+ea*ea*(1.0-ec))); if(ec<=1e-14){strain=ei;}else if(ec>=1.0-1e-7){strain=ea;}\n`;
+            if (broad.strain === 'stephens') {
+                const basis = gsasStephensBasis(P.def.ops);
+                const terms = (basis || gsasStrainKeys(P.def.system,P.def.uniqueAxis).map(n => {
+                    const key = n.slice(1), weight = key.includes('4') ? 1 : key.includes('3') ? 2 : key.includes('0') ? 3 : 4;
+                    return {name:n,coeff:GSAS_QUARTIC.map(k => k === key ? weight : 0)};
+                })).map(t => product(get(t.name), sum(t.coeff.flatMap((v,i) => v ? [product(f(v),mono(GSAS_QUARTIC[i]))] : []))));
+                code += `strain=spacing*spacing*sqrt(max(0.0,${sum(terms)}));\n`;
             }
+            code += `let sg=1.8*lam*invSize/(PI*ct); let eg=0.018*strain*tt/PI; let sm=clamp(${get('sizeMix',1)},0.0,1.0); let em=clamp(${get('strainMix',1)},0.0,1.0);\n`;
+            const sigma = `${get('U'+suffix)}*tt*tt+${get('V'+suffix)}*tt+${get('W'+suffix)}+(sq(sg*(1.0-sm))+sq(eg*(1.0-em)))/(8.0*log(2.0))`;
+            const gamma = `${get('X'+suffix)}/ct+${split ? '0.0' : get('Y')+'*tt+'+get('Z')}+sg*sm+eg*em`;
             code += `var hg=gaussian(${sigma},${f(D.def.minFwhm)}); var hl=lorentzian(${gamma},${f(D.def.minFwhm)});\n`;
-            if (!sep && type === 'tch_aniso') {
-                const hex = /hexagonal|trigonal|rhombohedral/.test(P.def.system);
-                const quartic = hex ? `${get('S400')}*sq(h.x*h.x+h.x*h.y+h.y*h.y)+${get('S004')}*sq(h.z*h.z)+${get('S202')}*(h.x*h.x+h.x*h.y+h.y*h.y)*h.z*h.z` :
-                    ['400','040','004','220','202','022'].map(n => product(get('S'+n),mono(n))).join('+');
-                code += `let ag=${f(STEPHENS_PREFACTOR)}*spacing*spacing*sqrt(max(0.0,${quartic}))/1000.0*tt; let ae=clamp(${get('eta_aniso',STEPHENS_DEFAULT_ETA)},0.0,1.0); hl+=ag*ae; hg=sqrt(hg*hg+sq(ag*(1.0-ae)));\n`;
-            }
             functions.push(`fn ${name}(c:u32,tc:f32,h:vec3<f32>,spacing:f32,g:Metric,lam:f32)->vec2<f32>{
                 let theta=min(tc*RAD*0.5,PI*0.5-1e-6); if(theta<1e-6){return vec2<f32>(${f(D.def.minFwhm)});}
                 let tt=tan(theta); let cs=cos(theta); let ct=max(1e-9,cs); ${code}
@@ -139,7 +126,7 @@
                 const op=put(P.reps.flatMap(o=>o.r.concat(o.t)));
                 const g=metricCode(P,d); validCells.push(g+'.valid>0.5');
                 const get=widths(P,D,d,'width_'+pair.index,'');
-                const profileType=C.usesSeparatedProfile(P.def) ? D.def.resolutionType : P.def.profileType;
+                const profileType=D.def.resolutionType;
                 if(profileType==='split_pvoigt') {
                     widths(P,D,d,'left_'+pair.index,'_L'); widths(P,D,d,'right_'+pair.index,'_R');
                 }
@@ -205,7 +192,7 @@
                 functions.push('fn '+name+'(c:u32)->bool{let sc=array<f32,'+n+'>('+guard.names.map(get).join(',')+');for(var i=0u;i<'+u(guard.directions.length)+';i++){var v=0.0;for(var j=0u;j<'+u(n)+';j++){v+=sc[j]*dat['+u(off)+'+i*'+u(n)+'+j];}if(v<0.0){return false;}}return true;}');
                 profileChecks.push(name+'(c)');
             }else{
-                const gp=guard.gp?get('GP'):'0.0';profileChecks.push('gaussianValid('+get(guard.names[0])+'+'+gp+','+get(guard.names[1])+','+get(guard.names[2])+'+'+gp+','+f(guard.lo)+','+f(guard.hi)+')');
+                profileChecks.push('gaussianValid('+guard.names.map(get).join(',')+','+f(guard.lo)+','+f(guard.hi)+')');
             }
         });
         const values=put(parameters.map(p=>p.value)), mapping=put(parameters.map(p=>p.slot));

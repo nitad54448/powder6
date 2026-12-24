@@ -11,7 +11,7 @@
         const doc=w.document,RV=w.RV,St=RV.state,S=St.S,q=s=>doc.querySelector(s),frame=()=>new Promise(r=>w.requestAnimationFrame(()=>w.requestAnimationFrame(r)));
         const pageErrors=[];w.addEventListener('error',e=>pageErrors.push(e.message));
         St.setCalculation('rietveld');
-        St.addPhase(St.makePhase({name:'sample',sg:St.resolveSG(1),cell:{a:4,b:4.1,c:4.2},profileType:'gsas_cw',atoms:[{label:'C1',type:'C',x:.13,y:.21,z:.32,occ:1,B:.5}]}));
+        St.addPhase(St.makePhase({name:'sample',sg:St.resolveSG(1),cell:{a:4,b:4.1,c:4.2},atoms:[{label:'C1',type:'C',x:.13,y:.21,z:.32,occ:1,B:.5}]}));
         const raw={name:'pattern',tth:Array.from({length:1201},(_,i)=>10+i*.05),y:Array.from({length:1201},(_,i)=>100+5*Math.sin(i*.03)),inst:{bkgN:1,lambda2:0,ratio:0,resolutionType:'tch_aniso'}};
         let ds=St.insertDatasets([St.makeDataset(raw)],{estimate:false})[0];const id=ds.id;
         const other=St.makeDataset({...raw,name:'unselected'});S.datasets.push(other);RV.bus.emit('datasets');

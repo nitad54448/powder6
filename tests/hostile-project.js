@@ -16,7 +16,7 @@
     const frame=()=>new Promise(r=>w.requestAnimationFrame(()=>w.requestAnimationFrame(r))),shown=e=>!!e.offsetParent && !e.disabled;
     function change(el,value){el.value=value;['input','change'].forEach(t=>el.dispatchEvent(new w.Event(t,{bubbles:true})));}
     async function until(ok,what){const end=Date.now()+15000;while(!ok()){if(Date.now()>end)throw Error('Timed out waiting for '+what+': '+q('#status-msg').textContent);await wait(15);}}
-    await RV.cmd.defaultPresetsReady();
+    await RV.solve.gpuReady();
 
     // ---- everything the page writes as HTML: which altered values it held, and which of them came through as markup
     const written=new Set(),leaks=[],P=w.Element.prototype,inner=Object.getOwnPropertyDescriptor(P,'innerHTML'),insert=P.insertAdjacentHTML;

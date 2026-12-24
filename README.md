@@ -1,6 +1,6 @@
 # Powder 6
 
-Version **6.1.0**, 24 December 2026. See [corrections](CHANGELOG.md).
+Version **7.0.0**, 24 December 2026. See [corrections](CHANGELOG.md).
 
 Refine powder diffraction patterns in the browser. Several phases and several patterns in one session, by **Rietveld**, **Le Bail** or **WPPF**, fitted individually or in one global fit, with **structure solution** from the extracted intensities. Everything runs locally; nothing is uploaded.
 
@@ -151,7 +151,7 @@ Set and Keep are independent: use both to restore a run and retain it for later.
 
 Projects are compressed archives saved as `.project`; any zip holding `project.json` opens too. Observation columns, the precision matrix of each WPPF extraction and the density map of charge flipping are binary entries, with JSON model and history metadata; each extraction is stored once, and the structure solutions made from it refer to it. The limits on the size of a project are checked when it is saved, so a saved project can be opened again. The project is made before the file is chosen, because the browser empties an existing file as soon as it is chosen: when the project cannot be made, no file is touched. A project that takes more than a few seconds to make asks for one more click before the file dialog.
 
-Only project format 7 is read.
+Only project format 8 is read.
 
 Full saves include retained history; compact saves include the current fit of each method and kept records. CF sites and candidates are retained; the density map of charge flipping is optional. The completed save reports its compressed size.
 

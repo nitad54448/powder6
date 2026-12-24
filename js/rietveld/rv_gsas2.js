@@ -108,36 +108,19 @@ RV.gsas2 = (function () {
   }
 
   // ---------------------------------------------------------------- the instrument parameters
-  /* The U V W X Y Z of the dataset when a phase has the separated profile (that is the instrument, and the sample broadening is listed
-     in the README); otherwise the profile of the first phase of the dataset, which holds the instrument and the sample together. */
+  /* The instrument profile of the dataset as U V W X Y Z; the sample broadening of its phases is listed in the README. */
   function profileOf(ds, notes) {
-    var phs = St.phasesIn(ds), sep = null, i, ph, p = ds.p, k, g = function (n) { return Number.isFinite(p[k + n]) ? p[k + n] : 0; };
-    for (i = 0; i < phs.length; i++) if (C.usesSeparatedProfile(phs[i])) { sep = phs[i]; break; }
-    if (sep || !phs.length) {
-      var v = {}, type = ds.inst.resolutionType;
-      C.ALL_INSTRUMENT_PROFILE.forEach(function (q) { v[q[0]] = Number.isFinite(p['inst.' + q[0]]) ? p['inst.' + q[0]] : q[1]; });
-      if (!sep) notes.push('No phase in this dataset: the instrument coefficients are the program defaults.');
-      if (type === 'split_pvoigt') {
-        notes.push('The split pseudo-Voigt of the instrument has no GSAS-II counterpart: the left and right widths are averaged, so the asymmetry is lost. GSAS-II computes its own mixing from the widths, so eta is not carried.');
-        return { U: (v.U_L + v.U_R) / 2, V: (v.V_L + v.V_R) / 2, W: (v.W_L + v.W_R) / 2, X: (v.X_L + v.X_R) / 2, Y: 0, Z: 0, SL: 0, HL: 0 };
-      }
-      if (type === 'simple_pvoigt') {
-        notes.push('GSAS-II computes the mixing of the pseudo-Voigt from the widths, so the eta of the instrument is not carried.');
-        return { U: v.U, V: v.V, W: v.W, X: v.X, Y: v.Y, Z: v.Z, SL: 0, HL: 0 };
-      }
-      return { U: v.U, V: v.V, W: v.W, X: v.X, Y: v.Y, Z: v.Z, SL: v.SL, HL: v.HL };
+    var v = {}, p = ds.p, type = ds.inst.resolutionType;
+    C.ALL_INSTRUMENT_PROFILE.forEach(function (q) { v[q[0]] = Number.isFinite(p['inst.' + q[0]]) ? p['inst.' + q[0]] : q[1]; });
+    if (type === 'split_pvoigt') {
+      notes.push('The split pseudo-Voigt of the instrument has no GSAS-II counterpart: the left and right widths are averaged, so the asymmetry is lost. GSAS-II computes its own mixing from the widths, so eta is not carried.');
+      return { U: (v.U_L + v.U_R) / 2, V: (v.V_L + v.V_R) / 2, W: (v.W_L + v.W_R) / 2, X: (v.X_L + v.X_R) / 2, Y: 0, Z: 0, SL: 0, HL: 0 };
     }
-    ph = phs[0]; k = ph.key + '.';
-    if (ph.profileType === 'tch_aniso') {
-      notes.push('The Thompson-Cox-Hastings coefficients of ' + ph.name + ' include the sample broadening. In GSAS-II set the size very large (e.g. 100 µm) and the mustrain to 0 so that it is not counted twice.');
-      return { U: g('U'), V: g('V'), W: g('W'), X: g('X'), Y: g('Y'), Z: 0, SL: g('SL'), HL: g('HL') };
+    if (type === 'simple_pvoigt') {
+      notes.push('GSAS-II computes the mixing of the pseudo-Voigt from the widths, so the eta of the instrument is not carried.');
+      return { U: v.U, V: v.V, W: v.W, X: v.X, Y: v.Y, Z: v.Z, SL: 0, HL: 0 };
     }
-    if (ph.profileType === 'simple_pvoigt') {
-      notes.push('The simple pseudo-Voigt of ' + ph.name + ' is exported as U = GU + GP, V = GV, W = GW + GP (exact: GP / cos² θ = GP + GP tan² θ), X = LX. GSAS-II computes its own mixing from the widths, so eta is not carried; set the size very large and the mustrain to 0 so that the broadening is not counted twice.');
-      return { U: g('GU') + g('GP'), V: g('GV'), W: g('GW') + g('GP'), X: g('LX'), Y: 0, Z: 0, SL: 0, HL: 0 };
-    }
-    notes.push('The split pseudo-Voigt of ' + ph.name + ' has no GSAS-II counterpart: the left and right widths are averaged, so the asymmetry is lost. Set the size very large and the mustrain to 0.');
-    return { U: (g('GU_L') + g('GU_R')) / 2, V: (g('GV_L') + g('GV_R')) / 2, W: (g('GW_L') + g('GW_R')) / 2, X: (g('LX_L') + g('LX_R')) / 2, Y: 0, Z: 0, SL: 0, HL: 0 };
+    return { U: v.U, V: v.V, W: v.W, X: v.X, Y: v.Y, Z: v.Z, SL: v.SL, HL: v.HL };
   }
   function instprmOf(ds, notes) {
     var i = ds.inst, pr = profileOf(ds, notes), L = [], neutron = i.radiation === 'neutron', two = !neutron && i.ratio > 0 && i.lambda2 > 0,
@@ -179,7 +162,6 @@ RV.gsas2 = (function () {
   }
   function phaseDataLines(ds, ph) {
     var p = ds.p, k = ph.key + '.', b = ph.broadening || {}, g = function (n) { return Number.isFinite(p[k + n]) ? trim(p[k + n], 5) : '-'; }, out = [];   // sizes are stored in µm, the unit of GSAS-II (the panel shows nm)
-    if (!C.usesSeparatedProfile(ph)) return out;
     out.push(ph.name + ': Size ' + b.size + (b.size === 'ellipsoid' ? ' (' + g('size') + ', ' + g('sizeB') + ', ' + g('sizeC') + ' µm; rotations ' + g('rotA') + ', ' + g('rotB') + ', ' + g('rotC') + ')'
       : b.size === 'uniaxial' ? ' (equatorial ' + g('size') + ', axial ' + g('sizeAxial') + ' µm, axis ' + (b.sizeAxis || [0, 0, 1]).join(' ') + ')' : ' ' + g('size') + ' µm') + ', mixing ' + g('sizeMix'));
     out.push(ph.name + ': Mustrain ' + b.strain + (b.strain === 'stephens' ? ' (Stephens terms ' + C.sampleProfileNames(ph.sg.system, ph.sg.uniqueAxis, b, ph.ops).filter(function (n) { return /^S\d{3}$/.test(n); }).map(function (n) { return n + ' ' + g(n); }).join(', ') + ')'

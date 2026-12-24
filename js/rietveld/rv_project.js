@@ -6,7 +6,7 @@ RV.project = (function(){
   var St=RV.state,S=St.S,columns=['tth','y','sig','weights'];
   /* The project format. One version is written and read, and nothing is converted: a change to what a file holds raises
      VERSION, and a file of another version is refused. */
-  var FORMAT='powder6-project',VERSION=7;
+  var FORMAT='powder6-project',VERSION=8;
   function plain(x){return !!x && typeof x==='object' && !Array.isArray(x);}
   // why doc cannot be read as a project, '' when it can
   function formatIssue(doc){
@@ -188,10 +188,6 @@ RV.project = (function(){
     var ui=RV.ui;
     if(S.busy){ui.toast('A calculation is running: wait for it to finish, or press Stop, then save the project again.','warn');return;}
     if(!S.datasets.length && !S.phases.length){ui.toast('Nothing to save yet: read a pattern or make a phase first.','info');return;}
-    // The preset files started at load are part of the document. Waiting for them here is what keeps a save made in
-    // the first moments of a session from being compared against a document they had not reached: without it the
-    // project looked modified the moment it was written (beforeunload warned with nothing edited).
-    if(RV.cmd && RV.cmd.defaultPresetsReady)await RV.cmd.defaultPresetsReady();
     if(RV.solve && RV.solve.gpuReady)await RV.solve.gpuReady();   // it sets the number of particles of the Wyckoff search
     RV.fitHistory.observations();var storage=RV.fitHistory.usage(),hasPicker=typeof window.showSaveFilePicker==='function' && window.isSecureContext!==false;
     var choice=await ui.prompt('Save project',[{key:'compact',label:'Compact history',type:'checkbox',value:false,hint:'Keep the current fit of each method and every run marked Keep. Otherwise save every run in History.'},{key:'density',label:'Include the CF density map',type:'checkbox',value:false,hint:'The map of the last charge-flipping solution: 1 MB for a grid of 64³ and 8 MB for 128³, before compression. Its sites and source information are always saved.'}],

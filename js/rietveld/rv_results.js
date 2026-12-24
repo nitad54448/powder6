@@ -257,7 +257,7 @@ RV.results = (function () {
     if(ph && S.disabledPhases.includes(ph.key))return 'Unused: phase excluded in Method';
     if(ph && !C.methodAllows(ph.method,c.kind))return 'Unused by '+C.METHOD_LABELS[ph.method];
     if(c.kind==='bkg' && (ds.inst.bkgType!=='cheb' || c.index>=ds.inst.bkgN) || c.kind==='bga' && (ds.inst.bkgType!=='spline' || c.index>=ds.inst.bkgX.length))return 'Unused: other background model';
-    if(ph && c.kind==='profile' && St.profileNames(ph).indexOf(c.comp)<0)return 'Unused: other profile model';
+    if(ph && c.kind==='profile' && St.profileNames(ph).indexOf(c.comp)<0)return 'Unused: other broadening model';
     if(c.kind==='instrument' && !St.instrumentParamsFor(ds).some(function(p){return name==='inst.'+p[0];}))return 'Unused: other instrument profile';
     if(target){var source=St.byId(target.source.datasetId);return 'Linked to '+(source?source.name:'dataset '+target.source.datasetId)+': '+target.source.name+'; factor '+target.factor+', offset '+St.toDisplay(name,target.offset);}
     if(ph && c.kind==='atom'){
@@ -277,8 +277,8 @@ RV.results = (function () {
     if(c.kind==='bkg' || c.kind==='bga')return 'counts';
     if(c.kind==='profile' && /^rot[ABC]$/.test(c.comp))return 'degrees';
     if(c.kind==='profile' && /^S[0-9]{3}$/.test(c.comp))return 'ppm^2 A^-4';
-    if((c.kind==='instrument' || c.kind==='profile') && /^(U|V|W|GU|GV|GW|GP)(_[LR])?$/.test(c.comp))return 'cdeg^2';
-    if((c.kind==='instrument' || c.kind==='profile') && /^(X|Y|Z|LX)(_[LR])?$/.test(c.comp))return 'cdeg';return '';
+    if(c.kind==='instrument' && /^(U|V|W)(_[LR])?$/.test(c.comp))return 'cdeg^2';
+    if(c.kind==='instrument' && /^(X|Y|Z)(_[LR])?$/.test(c.comp))return 'cdeg';return '';
   }
   function reportText(list, skipGlobal) {
     var method=C.METHOD_LABELS[S.calculation],L=['# '+method+' refinement report','Powder 6 '+RV.version,'Created: '+ui.stamp(),''];
@@ -320,11 +320,11 @@ RV.results = (function () {
       S.phases.forEach(function(ph,pi){
         if(!St.hasPhase(d,ph))return;
         var r=st && st.phases && st.phases[pi],cell=cellText(ph,d,true);
-        L.push('','### Phase '+ph.name+' ('+ph.key+')');field('Space group',St.sgText(ph.sg));field('Crystal system',ph.sg.system);field('Intensity model',C.METHOD_LABELS[ph.method]);field('Peak profile',C.usesSeparatedProfile(ph)?'Instrument resolution plus sample broadening':C.PROFILE_LABELS[ph.profileType] || ph.profileType);
+        L.push('','### Phase '+ph.name+' ('+ph.key+')');field('Space group',St.sgText(ph.sg));field('Crystal system',ph.sg.system);field('Intensity model',C.METHOD_LABELS[ph.method]);field('Peak profile','Instrument resolution plus sample broadening');
         field('Cell',CELL.map(function(c,k){return c+' = '+cell[k];}).join('; '));field('Cell volume',Number.isFinite(W[pi].ct.V)?W[pi].ct.V.toFixed(4)+' A^3':'unavailable');field('Formula',W[pi].ct.formula || 'not supplied');field('Density',W[pi].ct.density>0?W[pi].ct.density.toFixed(4)+' g/cm^3':'unavailable');
         if(ph.method==='rietveld'){field('Scale',reportVal(d,ph.key+'.scale'));field('Mass fraction',Number.isFinite(W[pi].w)?(100*W[pi].w).toFixed(3)+' wt%':'unavailable');field('R Bragg / R F',r?pct(r.RBragg)+'% / '+pct(r.RF)+'%':'unavailable');field('Preferred orientation','('+ph.poDir.join(' ')+'), r = '+reportVal(d,ph.key+'.po',5));}
         else L.push('Scale, mass fraction and structural R factors are not determined by this free-intensity method. Available retained atoms are included in the pdCIF export.');
-        if(C.usesSeparatedProfile(ph)){var b=C.broadeningConfig(ph.broadening);field('Sample broadening','size: '+b.size+'; axis '+b.sizeAxis.join(' ')+'. Strain: '+b.strain+'; axis '+b.strainAxis.join(' '));}
+        var b=C.broadeningConfig(ph.broadening);field('Sample broadening','size: '+b.size+'; axis '+b.sizeAxis.join(' ')+'. Strain: '+b.strain+'; axis '+b.strainAxis.join(' '));
         field('Width units','U,V,W: cdeg^2; X,Y,Z: cdeg; size: nm; strain: ppm. All profile values and refinement states are listed in Datasets.');
         if(S.calculation==='rietveld' && ph.atoms.length){L.push('','Atomic sites (fractional coordinates; B in A^2):');table([['Atom','Scatterer','Site','x','y','z','Occupancy','B']].concat(ph.atoms.map(function(at){var pre=ph.key+'.'+at.label+'.';return [at.label,at.type,at.site.wyck+' '+at.site.expr.replace(/ /g,'')].concat(['x','y','z','occ','B'].map(function(c){return reportVal(d,pre+c,c==='occ'||c==='B'?4:6);}));})));}
         var rows=reflectionRows(d,pi);L.push('','### Reflections of '+ph.name+' in '+d.name+' - '+C.METHOD_LABELS[ph.method],

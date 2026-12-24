@@ -118,7 +118,7 @@ RV.cmd = (function () {
   function fmt(v) { return ui.fmt(v, 4); }
 
   // ---------------------------------------------------------------- reading files
-  // powder patterns (every format the readers of Le Bail · WPPF know), structure CIFs (phases) and project files, sorted by content
+  // powder patterns (every format the readers of Le Bail · WPPF know), structure CIFs (phases), project files and instrument calibrations, sorted by content
   var importQueue=Promise.resolve();
   function importContext() { return {datasets:S.datasets,phases:S.phases,cancelled:false}; }
   function importReady(context) {
@@ -137,7 +137,7 @@ RV.cmd = (function () {
   function readFiles(files) { return enqueueImport(function(context){return readFilesNow(files,context);}); }
   async function readFilesNow(files,context) {
     if (!importReady(context)) return;
-    var data = [], structures = [], project = null, presets = [];
+    var data = [], structures = [], project = null, calibrations = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i], buf;
       try { buf = await ui.readBuffer(f); } catch (e) { ui.toast(f.name + ': ' + e.message, 'err'); continue; }
@@ -147,12 +147,13 @@ RV.cmd = (function () {
       if(isProject){try{var document=await RV.project.unpack(buf);if(!importReady(context))return;project={name:f.name,document:document};}catch(e){ui.toast(f.name+': '+e.message,'err');}continue;}
       var head = '';
       try { head = new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 65536))); } catch (e) { head = ''; }
-      if (/^\s*\{/.test(head) && (head.indexOf('"powder6-profile"') >= 0 || head.indexOf('"powder6-instrument-resolution"') >= 0)) { presets.push({ name: f.name, text: new TextDecoder().decode(buf) }); continue; }
-      if (RV.absorption && /^\s*\{/.test(head) && (/absorption/i.test(f.name) || /"mu"\s*:\s*\[/.test(head))) {
+      if (RV.absorption && /^\s*\{/.test(head) && head.indexOf('"powder6-instrument-resolution"') < 0 && (/absorption/i.test(f.name) || /"mu"\s*:\s*\[/.test(head))) {
         try { var raw=JSON.parse(new TextDecoder().decode(buf));var count=RV.absorption.loadDocument(raw,f.name,'eV');ui.toast('Loaded '+count+' elemental absorption tables from '+f.name+'. Energies without metadata are interpreted as eV.','ok'); }
         catch(e){ui.toast(f.name+': '+e.message,'err');}
         continue;
       }
+      // no pattern format is JSON: what is left is an instrument calibration, or refused with the format it has
+      if (/^\s*\{\s*"/.test(head)) { calibrations.push({ name: f.name, text: new TextDecoder().decode(buf) }); continue; }
       if (/\.(?:pd)?cif$/i.test(f.name)) {
         var text = new TextDecoder().decode(buf);
         if (/_cell[._]length_a/i.test(text)) structures.push({ name: f.name, text: text, source: f });
@@ -166,7 +167,7 @@ RV.cmd = (function () {
     if (project) { try { await openProject(project.document); } catch (e) { ui.toast(project.name + ': ' + e.message, 'err'); } return; }
     var importedPhases = structures.length ? readStructures(structures) : [];
     if (data.length) await readData(data, importedPhases,context);
-    for (var preset of presets) {if(!importReady(context))return;await applyPresetText(preset.text, preset.name);}
+    for (var calibration of calibrations) {if(!importReady(context))return;await openCalibration(calibration.text, calibration.name);}
   }
   function instFromFile(pd) {
     var inst = {}, base = S.settings.inst;
@@ -677,64 +678,27 @@ RV.cmd = (function () {
   // dataset properties, while sample size/strain remain phase/dataset values.
   function calibrationOf(doc) {
     if (!doc || typeof doc !== 'object') throw new Error('Expected an instrument calibration JSON.');
-    function validType(type) { return Object.prototype.hasOwnProperty.call(C.PROFILE_PARAMS,type); }
-    function checked(type, values, metadata) {
-      if (!validType(type)) throw new Error('Unknown calibration profile type: ' + type);
-      var out = {};
-      C.instrumentProfileParams(type).forEach(function (p) {
-        if (!values || !Number.isFinite(values[p[0]])) throw new Error('Missing or non-finite coefficient ' + p[0]);
-        if (/^eta/.test(p[0]) && (values[p[0]] < 0 || values[p[0]] > 1)) throw new Error(p[0] + ' must be between 0 and 1.');
-        out[p[0]] = values[p[0]];
-      });
-      var result={format:'powder6-instrument-resolution',version:2,profile:'constant-wavelength',profileType:type,label:String(metadata && metadata.label || C.PROFILE_LABELS[type]),values:out};
-      if(metadata && metadata.conversion)result.conversion={approximate:metadata.conversion.approximate===true,notes:(metadata.conversion.notes || []).map(String)};
-      return result;
-    }
-    if (doc.format === 'powder6-instrument-resolution') {
-      if (doc.profile !== 'constant-wavelength') throw new Error('Unsupported instrument calibration profile.');
-      if (doc.version !== 2) throw new Error('Instrument calibration version ' + doc.version + ' is not supported (expected 2).');
-      return checked(doc.profileType,doc.values,doc);
-    }
-    if (doc.format !== PRESET_FORMAT) throw new Error('Expected a Powder 6 instrument calibration or peak-shape preset, not format ' + JSON.stringify(doc.format === undefined ? null : doc.format) + ' (expected ' + PRESET_FORMAT + ').');
-    if (doc.version !== 2) throw new Error('Peak-shape preset version ' + doc.version + ' is not supported (expected 2).');
-    if (!doc.parameters || !validType(doc.profileType)) throw new Error('The peak-shape preset has no parameters or an unknown profile type (' + doc.profileType + ').');
-    if (doc.separatedProfile === true || doc.profileType === 'gsas_cw') throw new Error('This is a sample-broadening preset, not an instrument profile. Drop it on the window to use it for the current phase.');
-    var type = doc.profileType, P = doc.parameters, notes = [], values = {};
-    function read(name, optional) {
-      var raw = P['param-'+name.toLowerCase()];
-      if (raw == null && optional) return 0;
-      if (raw == null || typeof raw === 'boolean' || String(raw).trim() === '' || !Number.isFinite(Number(raw))) throw new Error('Missing or non-finite coefficient ' + name);
-      return Number(raw);
-    }
-    C.instrumentProfileParams(type).forEach(function (p) { values[p[0]] = 0; });
-    if (type === 'simple_pvoigt') {
-      var gp = read('GP',true);
-      values.U = read('GU') + gp; values.V = read('GV'); values.W = read('GW') + gp;
-      values.X = read('LX'); values.eta = read('eta');
-      notes.push('Voigt mixture eta is retained. GP/cos²(theta) is represented exactly by adding GP to U and W.');
-    } else if (type === 'split_pvoigt') {
-      ['L','R'].forEach(function (side) {
-        ['U','V','W'].forEach(function (name) { values[name+'_'+side] = read('G'+name+'_'+side); });
-        values['X_'+side] = read('LX_'+side);
-      });
-      values.eta_split = read('eta_split');
-      notes.push('Both left/right widths and eta_split are retained; no symmetric averaging is used.');
-    } else if (type === 'tch_aniso') {
-      ['U','V','W','SL','HL'].forEach(function (name) { values[name] = read(name); });
-      values.X = read('X'); values.Y = read('Y');
-      notes.push('TCH shape is retained: X is the 1/cos(theta) term and Y the tan(theta) term, as in GSAS-II.');
-      if (Object.keys(P).some(function (name) { return /^param-s[0-4]{3}$/.test(name) && Number(P[name]) !== 0; })) notes.push('Stephens terms are sample strain, excluded from this instrument calibration; define sample strain in each dataset tab.');
-    } else {
-      C.instrumentProfileParams(type).forEach(function (p) { values[p[0]] = read(p[0]); });
-    }
-    return checked(type,values,{label:doc.label || C.PROFILE_LABELS[type],conversion:{approximate:false,notes:notes}});
+    if (doc.format !== 'powder6-instrument-resolution') throw new Error('Expected a Powder 6 instrument calibration (powder6-instrument-resolution), not format ' + JSON.stringify(doc.format === undefined ? null : doc.format) + '.');
+    if (doc.profile !== 'constant-wavelength') throw new Error('Unsupported instrument calibration profile.');
+    if (doc.version !== 2) throw new Error('Instrument calibration version ' + doc.version + ' is not supported (expected 2).');
+    var type = doc.profileType, values = doc.values, out = {};
+    if (!C.INSTRUMENT_PROFILE_TYPES.includes(type)) throw new Error('Unknown calibration profile type: ' + type);
+    C.instrumentProfileParams(type).forEach(function (p) {
+      if (!values || !Number.isFinite(values[p[0]])) throw new Error('Missing or non-finite coefficient ' + p[0]);
+      if (/^eta/.test(p[0]) && (values[p[0]] < 0 || values[p[0]] > 1)) throw new Error(p[0] + ' must be between 0 and 1.');
+      out[p[0]] = values[p[0]];
+    });
+    return { format: doc.format, version: 2, profile: doc.profile, profileType: type, label: String(doc.label || C.PROFILE_LABELS[type]), values: out };
+  }
+  // a calibration file dropped on the window: its coefficients and targets are shown, and nothing changes until Apply
+  async function openCalibration(text, name) {
+    try { await resolution(calibrationOf(JSON.parse(text)), name); } catch (e) { ui.toast(name + ': ' + ((e && e.message) || e), 'err'); }
   }
 
   async function resolution(initialDocument, initialName) {
     if (!idle()) return;
-    var list = editedDataset(), d = list[0], current = St.currentPhase();if(!d)return;
+    var list = editedDataset(), d = list[0];if(!d)return;
     RV.app.showTab('datasets');
-    if (!current || !list.some(function(ds){return St.hasPhase(ds,current);})) current=St.phasesIn(d)[0] || null;
     var activeType = d.inst.resolutionType;
     var loadedDocument = initialDocument ? calibrationOf(initialDocument) : null;
     if (loadedDocument) activeType = loadedDocument.profileType;
@@ -768,7 +732,7 @@ RV.cmd = (function () {
             body.querySelector('[data-key="'+p[0]+'"]').value = parsed.values[p[0]];
           });
           showProfile();
-          status('Loaded '+name+'. Apply will use this calibration for the chosen datasets. '+(parsed.conversion && parsed.conversion.notes || []).join(' '));
+          status('Loaded '+name+'. Apply will use this calibration for the chosen datasets.');
         }
         if (loadedDocument) loadDocument(loadedDocument,initialName || 'instrument calibration'); else showProfile();
         body.addEventListener('click',async function(e){
@@ -803,22 +767,12 @@ RV.cmd = (function () {
   }
   function setInstrumentProfile(ds,type) {
     if(!idle() || !ds || !C.INSTRUMENT_PROFILE_TYPES.includes(type))return;
-    if(ds.inst.resolutionType===type && St.phasesIn(ds).every(C.usesSeparatedProfile))return;
+    if(ds.inst.resolutionType===type)return;
     var values={};C.instrumentProfileParams(type).forEach(function(p){values[p[0]]=Number.isFinite(ds.p['inst.'+p[0]])?ds.p['inst.'+p[0]]:p[1];});
     applyResolution([ds],type,values);
   }
   function applyResolution(list,type,values) {
     snapshot('instrument resolution calibration');
-    var affected=S.phases.filter(function(ph){return list.some(function(ds){return St.hasPhase(ds,ph);});});
-    var changed=affected.some(function(ph){return !C.usesSeparatedProfile(ph);});
-    affected.forEach(function(ph){
-      ph.separatedProfile=true;
-      St.profileNames(ph).forEach(function(name){
-        var key=ph.key+'.'+name;
-        if(!Number.isFinite(ph.v[key])){var def=C.SAMPLE_PROFILE.filter(function(p){return p[0]===name;})[0];ph.v[key]=def?def[1]:0;ph.fit[key]=false;}
-      });
-    });
-    if(changed)St.phaseChanged(affected[0]);
     var coefficients=C.instrumentProfileParams(type);
     list.forEach(function(ds){
       ds.inst.resolutionType=type;
@@ -1178,73 +1132,6 @@ RV.cmd = (function () {
     ui.toast('Simulated ' + ds.name + ': ' + ds.tth.length + ' points, ' + fmt6(v.from) + '–' + fmt6(v.to) + '°, λ1 ' + v.lambda1 + ' Å' + (v.noise ? ', with counting noise' : '') + '. Nothing is ticked: it is a dataset like any other.', 'ok');
   }
 
-  // ---------------------------------------------------------------- peak-shape presets (powder6-profile JSON)
-  var PRESET_FORMAT = 'powder6-profile', PRESET_FILES = { simple_pvoigt: 'Voigt_default.json', tch_aniso: 'TCH_default.json', split_pvoigt: 'Split_default.json' };
-  // { type, values {GU: ...}, fit {GU: bool}, disp, transp, ignored [] } from a preset document, or throws
-  function presetOf(doc) {
-    if (!doc || typeof doc !== 'object' || (doc.format && doc.format !== PRESET_FORMAT)) throw new Error('not a peak-shape preset (format ' + PRESET_FORMAT + ')');
-    var type = C.PROFILE_PARAMS[doc.profileType] ? doc.profileType : null;
-    if (!type) throw new Error('unknown peak shape ' + doc.profileType);
-    var separated = doc.separatedProfile === true || type === 'gsas_cw';
-    var P = doc.parameters || {}, names = (separated ? C.SAMPLE_PROFILE : C.PROFILE_PARAMS[type]).map(function (q) { return q[0]; }), out = { type: type, separatedProfile: separated, values: {}, fit: {}, ignored: [], label: doc.label || C.PROFILE_LABELS[type], broadening: C.broadeningConfig(doc.broadening) };
-    names.forEach(function (n) {
-      var key = 'param-' + n.toLowerCase(), v = P[key] == null ? NaN : ui.parseNum(P[key]);
-      if (St.isSizeParam(n) && doc.sizeUnit === 'nm') v = St.fromDisplay(n,v);
-      if (Number.isFinite(v)) { out.values[n] = v; out.fit[n] = !!P['fit-' + n.toLowerCase()]; }
-    });
-    ['shft', 'trns'].forEach(function (k) { var v = ui.parseNum(P['param-' + k] != null ? P['param-' + k] : P['param-' + k + '_split']); if (Number.isFinite(v)) out[k === 'shft' ? 'disp' : 'transp'] = v; });
-    Object.keys(P).forEach(function (k) { var m = /^param-(s\d{3})$/.exec(k); if (m && Math.abs(ui.parseNum(P[k])) > 0) if(!separated)out.ignored.push(m[1].toUpperCase()); });
-    if (!Object.keys(out.values).length) throw new Error('no parameter of the ' + C.PROFILE_LABELS[type] + ' in it');
-    return out;
-  }
-  async function applyPreset(pr, from) {
-    var current=St.currentPhase();if(!current || !idle())return;var context=importContext();
-    RV.app.showTab('datasets');
-    if(!pr.separatedProfile)throw new Error('Use an instrument-resolution calibration or a sample-broadening preset.');
-    var fields=[{key:'phase',label:'Destination phase',type:'select',value:current.key,options:S.phases.map(function(p){return [p.key,p.name];})}];
-    if(RV.workspace)fields.push(RV.workspace.targetField());
-    var result=await ui.prompt('Load sample broadening',fields,'Apply sample values','Source: '+ui.esc(from)+'. This updates sample size/strain values for the chosen phase in the target datasets. Instrument resolution and refinement flags are kept.');
-    if(!result || !importReady(context))return;var ph=St.phaseByKey(result.phase);if(!ph)return;var list=(RV.workspace?RV.workspace.targets(result.targets):sel()).filter(function(d){return St.hasPhase(d,ph);});
-    snapshot('sample broadening of '+ph.name);ph.separatedProfile=true;ph.broadening=C.broadeningConfig(pr.broadening);St.phaseChanged(ph);
-    Object.keys(pr.values).forEach(function(n){St.setParam(ph.key+'.'+n,pr.values[n],list,true);});
-    RV.bus.emit('params',{});ui.toast('Loaded sample broadening for '+ph.name+' in '+list.length+' dataset(s).','ok');
-  }
-  async function applyPresetText(text, name) {
-    try {
-      var doc = JSON.parse(text);
-      if (doc && doc.format === 'powder6-instrument-resolution') {
-        // A calibration belongs to the dataset instrument, not the phase.
-        // Show its coefficients and targets; nothing changes until Apply.
-        return await resolution(calibrationOf(doc), name);
-      }
-      await applyPreset(presetOf(doc), name);
-    } catch (e) { ui.toast(name + ': ' + ((e && e.message) || e), 'err'); }
-  }
-  // the start values of new phases, from Voigt_default.json and its siblings next to the page; silent when absent.
-  // ONE promise for the life of the page: the values are part of the saved document, so anything that compares or
-  // writes the document (saving a project, opening one) must be able to wait for them instead of racing them.
-  var defaultPresets = null;
-  function loadDefaultPresets() {
-    if (defaultPresets) return defaultPresets;
-    defaultPresets = (async function () {
-      var got = [];
-      for (var type in PRESET_FILES) {
-        try {
-          var r = await fetch(PRESET_FILES[type], { cache: 'no-cache' });
-          if (!r.ok) continue;
-          var pr = presetOf(await r.json());
-          if (pr.type !== type || pr.separatedProfile) continue;
-          // A project opened before these files arrive keeps the start values it brought.
-          St.setPresetDefault(type, pr.values, true);
-          got.push(PRESET_FILES[type]);
-        } catch (e) { /* absent or not a preset: the built-in defaults stay */ }
-      }
-      return got;
-    })();
-    return defaultPresets;
-  }
-  function defaultPresetsReady() { return defaultPresets || loadDefaultPresets(); }
-
   // ---------------------------------------------------------------- intensities for the Structure tab
   /* The statistics, uncertainties and intensities of a dataset at its current values, with the ticked parameters
      integrated out (a worker job that does not iterate). precision: { phase (index), maxRefl } adds the precision
@@ -1321,14 +1208,13 @@ RV.cmd = (function () {
 
   // fit flags by steps, the usual order of a Rietveld refinement; each step keeps the ones before
   var STEPS = ['scale', 'cell', 'profile', 'atoms'], STEP_LABEL = { scale: 'background and scales', cell: 'zero and cells', profile: 'peak shapes', atoms: 'atoms (x, y, z, B)', none: 'nothing' };
-  var PROF_STEP = { GU: 1, GV: 1, GW: 1, LX: 1, eta: 1, U: 1, V: 1, W: 1, X: 1, Y: 1, GU_L: 1, GV_L: 1, GW_L: 1, LX_L: 1, GU_R: 1, GV_R: 1, GW_R: 1, LX_R: 1, eta_split: 1 };
   function stepOf(n) {
     var c = C.classify(n);
     switch (c.kind) {
       case 'scale': case 'bkg': case 'bga': return 0;
       case 'zero': case 'cell': return 1;
       case 'instrument': return -1;
-      case 'profile': return /Mix$|^rot/.test(c.comp) ? -1 : PROF_STEP[c.comp] || /^(size|strain|S[0-9])/.test(c.comp) ? 2 : -1;
+      case 'profile': return /Mix$|^rot/.test(c.comp) ? -1 : 2;
       case 'atom': return c.comp === 'occ' ? -1 : 3;
       default: return -1;
     }
@@ -1535,9 +1421,6 @@ RV.cmd = (function () {
   // doc: a project file as RV.project.unpack reads it
   async function openProject(doc) {
     if (!idle()) return;var context=importContext();
-    // The bundled preset files are part of the document: let them land first, so the project's own start values are
-    // merged over a settled state and the saved-state mark taken below is the one the file describes.
-    await defaultPresetsReady();
     if(RV.solve && RV.solve.gpuReady)await RV.solve.gpuReady();
     if(!importReady(context))return;
     var pj = St.prepareProject(doc);
@@ -1808,7 +1691,7 @@ RV.cmd = (function () {
 
   return { init: init, readFiles: readFiles, readStructure: readStructure, newPhase: newPhase, addAtom: addAtom, atomsFromCif: atomsFromCif, atomsFromCifText: atomsFromCifText, fragment: fragment, fragmentInto: fragmentInto, deletePhase: deletePhase,
            readData: readData0, scalesOnly: scalesOnly, resolution: resolution, setInstrumentProfile:setInstrumentProfile, instrument: instrument, background: background, fitChebPoints:fitChebPoints, placeChebPoints:placeChebPoints, editChebPoint:editChebPoint, moveChebPoint:moveChebPoint, excludeRegions: excludeRegions, markAt: markAt, removeAnchor: removeAnchor, addZone: addZone, editZone: editZone, applyZone: applyZone, removeZone: removeZone, regionAt: regionAt, simulate: simulate,
-           loadDefaultPresets: loadDefaultPresets, defaultPresetsReady: defaultPresetsReady, extract: extract,
+           extract: extract,
            deleteDatasets: deleteDatasets, estimate: estimate, cloneTo: cloneTo, tickSteps: tickSteps, fitGroupState: fitGroupState, setFitGroup: setFitGroup,
            fit: fit, fitSelected: fitSelected, globalFit: globalFit, stop: stop, undo: undo, saveProject: saveProject, openProject: openProject,
            demo: demo, runCommand: runCommand, showHelp: showHelp, openDocumentation: openDocumentation, why: why, syncButtons: syncButtons, phaseFromCif: phaseFromCif,

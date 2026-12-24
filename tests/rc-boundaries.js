@@ -7,7 +7,7 @@
     while(!w.RV?.state?.S.sgReady || !w.RV.state.S.tables || !w.RV.absorption.status().loaded){if(Date.now()>deadline)throw Error('Startup timed out');await wait(30);}
     const RV=w.RV,St=RV.state,S=St.S,errors=[],frame=()=>new Promise(r=>w.requestAnimationFrame(()=>w.requestAnimationFrame(r)));
     w.addEventListener('error',e=>errors.push(e.message));w.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
-    await RV.cmd.defaultPresetsReady();
+    await RV.solve.gpuReady();
     const ph=St.makePhase({name:'Original structure',sg:St.resolveSG(221),cell:{a:5},atoms:[{label:'Si1',type:'Si',x:0,y:0,z:0}]});St.addPhase(ph);
     St.insertDatasets([St.makeDataset({name:'Original pattern',tth:[10,20,30],y:[1,2,1]})],{estimate:false});
     const baseline=RV.absorption.coefficient('Si',8000).value,doc=JSON.parse(St.projectJSON([]));doc.phases[0].name='Replacement structure';

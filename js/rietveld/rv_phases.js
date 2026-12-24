@@ -104,11 +104,11 @@ RV.phasesTab = (function () {
           '<label for="ph-sg">Space group</label><div><span class="phase-control-row phase-sg-row"><input id="ph-sg" data-ph="sg" list="sg-list" value="' + esc(ph.sg.symbol) + '" spellcheck="false" autocomplete="off" title="Symbol, number or Hall symbol">' +
             '<button type="button" data-act="sg-convert" title="Describe this structure in another space group or setting: the cell, the atomic positions and the values of every dataset are transformed with it">Convert…</button>' +
             '<button type="button" data-act="sg-browse" title="Choose the space group and its setting by crystal system, centring, symbol or number">Browse…</button></span><small id="ph-sg-info"></small></div>' +
-          (C.usesSeparatedProfile(ph) ? ['size','strain'].map(function (kind) {
+          ['size','strain'].map(function (kind) {
             var b = C.broadeningConfig(ph.broadening), choices = kind === 'size' ? [['isotropic','Isotropic'],['uniaxial','Uniaxial'],['ellipsoid','Ellipsoidal']] : [['isotropic','Isotropic'],['uniaxial','Uniaxial'],['stephens','Stephens quartic']];
             return '<label>' + (kind === 'size' ? 'Crystallite size' : 'Microstrain') + '</label><div><select data-ph="' + kind + 'Model">' + choices.map(function (p) { return '<option value="'+p[0]+'"'+(b[kind]===p[0]?' selected':'')+'>'+p[1]+'</option>'; }).join('') + '</select>' +
               (b[kind] === 'uniaxial' ? '<small>Reciprocal-space axis (h k l)</small><input data-ph="'+kind+'Axis" value="'+b[kind+'Axis'].join(' ')+'" aria-label="'+kind+' axis">' : '') + '</div>';
-          }).join('') : '') +
+          }).join('') +
           '<label>Preferred orientation</label><div><span class="hkl">' + [0, 1, 2].map(function (i) { return '<input class="num" data-ph="po' + i + '" value="' + ph.poDir[i] + '" inputmode="decimal" autocomplete="off" aria-label="' + 'hkl'.charAt(i) + ' of the orientation direction">'; }).join('') +
           '</span><small>March–Dollase along this direction; PO r = 1 (Datasets) is no orientation.</small></div>' +
         '</div></section>' +

@@ -7,7 +7,7 @@
 //
 //  Why this file exists
 //  --------------------
-//  PV_GAUSS_AREA, PV_LORENTZ_AREA, GSAS_GAUSSIAN_TO_DEG and STEPHENS_PREFACTOR
+//  PV_GAUSS_AREA, PV_LORENTZ_AREA and GSAS_GAUSSIAN_TO_DEG
 //  used to be declared independently in the page and in a
 //  worker. Two copies of a physical constant is not a style
 //  problem: if one is edited and the other is not, the preview and the fit are
@@ -201,40 +201,31 @@ function pvMixCoeffs(eta, hg, hl) {
 }
 
 // ===========================================================================
-//  5. GSAS unit conversions and Stephens anisotropic strain
+//  5. GSAS unit conversions
 // ===========================================================================
 /*  ============================================================
  *  GSAS profile-function conventions (CW types 3 & 4)
  *  ============================================================
- *  Units of the profile parameters follow GSAS exactly:
+ *  Units and names of the instrument coefficients follow GSAS and GSAS-II:
  *
  *    Gaussian (Caglioti):   sigma^2[cdeg^2]/(8*ln2)
- *                          = GU*tan^2(th) + GV*tan(th) + GW + GP/cos^2(th)
+ *                          = U*tan^2(th) + V*tan(th) + W
  *      -> H_G[deg] = sqrt(8*ln2 * sigma^2) / 100
  *
  *    Lorentzian:            gamma_L[cdeg]
- *                          = LX/cos(th) + LY*tan(th)          (TCH)
- *                          = LX/cos(th)                       (Simple/Split)
+ *                          = X/cos(th) + Y*tan(th) + Z
  *      -> gamma_L[deg] = gamma_L[cdeg] / 100
  *
- *    Conversions (Kaduk & Reid, Powder Diffr. 26, 88, 2011):
- *      GSAS_GU = 1803.4 * FullProf_U          (1803.4 = 100^2/(8*ln2))
- *      GSAS_LX = 100   * FullProf_Y_size   (Powder 6 TCH X = GSAS_LX)
- *      GSAS_LY = 100   * FullProf_X_strain (Powder 6 TCH Y = GSAS_LY)
+ *    A split pseudo-Voigt has U, V, W and X for each flank.
  *
- *  In this UI:
- *    - Simple pVoigt  GU,GV,GW,GP,LX           = GSAS GU,GV,GW,GP,LX
- *    - TCH            U,V,W                    = GSAS GU,GV,GW
- *                     X = GSAS LX (size,   / cos(th)),  Y = GSAS LY (strain, tan(th))
- *      (GSAS / GSAS-II naming. FullProf uses the opposite one:
- *       X tan(th), Y / cos(th).)
- *    - Split pVoigt   GU_L/R, GV_L/R, GW_L/R, LX_L/R = GSAS units
+ *    Conversions (Kaduk & Reid, Powder Diffr. 26, 88, 2011). FullProf names X
+ *    and Y the other way round (X tan(th), Y / cos(th)):
+ *      U = 1803.4 * FullProf_U          (1803.4 = 100^2/(8*ln2))
+ *      X = 100    * FullProf_Y_size
+ *      Y = 100    * FullProf_X_strain
  *
- *  Stephens (1999) anisotropic strain (TOPAS / GSAS-II form):
- *      M_HKL = SUM S_HKL * h^H k^K l^L            (degree-4 polynomial)
- *      pp    = d^2 * sqrt(max(M_HKL, 0)) / 1000
- *      gamma_L_aniso[deg] = (1.8/pi) * pp * eta     * tan(th)
- *      gamma_G_aniso[deg] = (1.8/pi) * pp * (1-eta) * tan(th)
+ *  Crystallite size and microstrain of the sample are added to these widths by
+ *  gsasCwComponents() in profile.js, Stephens (1999) strain included.
  *
  *  All width helpers in profile.js return widths in DEGREES 2-theta.
  */
@@ -249,30 +240,6 @@ const GSAS_GAUSSIAN_TO_DEG = Math.sqrt(8 * Math.LN2) / 100.0;
 
 /** 1/100: converts gamma_L[cdeg] -> gamma_L[deg]. @type {number} */
 const GSAS_LORENTZIAN_TO_DEG = 1.0 / 100.0;
-
-/**
- * Stephens prefactor, 1.8/pi = 0.5730.
- * WHY this value: it is the canonical constant used by GSAS-II and TOPAS in
- * their implementation of Stephens (1999), J. Appl. Cryst. 32, 281. It folds
- * together the sigma -> FWHM conversion and the 1/1000 scaling built into the
- * definition of pp. It is a CONVENTION, not a derived quantity -- changing it
- * makes the refined S_HKL values incomparable with values from those programs,
- * which is the whole point of matching them.
- * @type {number}
- */
-const STEPHENS_PREFACTOR = 1.8 / Math.PI;
-
-/**
- * Default Gaussian/Lorentzian split of the Stephens broadening when the user
- * supplies no explicit eta_aniso. 1.0 = purely LORENTZIAN.
- * WHY pure Lorentzian: microstrain broadening from a distribution of lattice
- * parameters produces a peak shape whose tails fall off far more slowly than a
- * Gaussian, and GSAS-II defaults to the Lorentzian-dominated form for the same
- * reason. If your sample's strain broadening is closer to Gaussian, set
- * params.eta_aniso explicitly rather than editing this default.
- * @type {number}
- */
-const STEPHENS_DEFAULT_ETA = 1.0;
 
 // ===========================================================================
 //  6. Le Bail decomposition
@@ -533,7 +500,6 @@ if (typeof module !== 'undefined' && module.exports) {
         getMinProfileFwhmDeg, softPositive,
         PV_G0, PV_L0, PV_GAUSS_AREA, PV_LORENTZ_AREA, pvMixCoeffs,
         GSAS_GAUSSIAN_TO_DEG, GSAS_LORENTZIAN_TO_DEG,
-        STEPHENS_PREFACTOR, STEPHENS_DEFAULT_ETA,
         LEBAIL_REVIVAL_FRACTION, LEBAIL_PASSES_PER_ITER,
         LEBAIL_MAX_PASSES, LEBAIL_PASS_TOL,
         LEBAIL_FLAT_SEED,

@@ -143,7 +143,6 @@ const WY_ATOM_DATA = {
  */
 function wyMakeFwhmAt(job) {
     const params = job && job.profileParams;
-    const type = (job && job.profileType) || (params && params.profileType);
     if (!params || typeof calculateProfileWidths !== 'function'
                 || typeof getPeakFWHM !== 'function') return null;
     return (tth) => {
@@ -152,7 +151,7 @@ function wyMakeFwhmAt(job) {
             // hkl only matters for the anisotropic terms; a null reflection
             // gives the isotropic width, which is what a separability test
             // wants -- it must not depend on which of the pair is asked.
-            const w = calculateProfileWidths(tth, null, params, type);
+            const w = calculateProfileWidths(tth, null, params);
             if (!w) return NaN;
             const f = getPeakFWHM(w.gamma_G, w.gamma_L);
             return Number.isFinite(f) && f > 0 ? f : NaN;

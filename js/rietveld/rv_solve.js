@@ -282,7 +282,7 @@ RV.solve = (function () {
   var preparationPending=false, preparationAttempts={}, chosenDs=null;
   // What the intensities of ph in ds depend on: the values, instrument and ticks of the dataset, the phases it holds and
   // the definition of ph that the fit uses (not its name or colour). A change of any of them makes the extraction old.
-  function intensityValues(ds,ph) {return JSON.stringify([ds.p,ds.inst,ds.fit,ds.phases,S.disabledPhases,ph?[ph.key,ph.sg.hall,ph.method,ph.profileType,ph.separatedProfile,ph.broadening,ph.poDir]:null]);}
+  function intensityValues(ds,ph) {return JSON.stringify([ds.p,ds.inst,ds.fit,ds.phases,S.disabledPhases,ph?[ph.key,ph.sg.hall,ph.method,ph.broadening,ph.poDir]:null]);}
   // I is the extraction of ds as it is now; stale: of values that ds no longer has.
   function cacheExtraction(ds,I,stale) {
     // The intensities of another fit take the place of those an attempt gave: an undo can bring its fit back, to be prepared again.
@@ -440,7 +440,7 @@ RV.solve = (function () {
     render();
   }
   function profileOf(ph, ds) {
-    return C.profileParamsFor({key:ph.key,profileType:ph.profileType,separatedProfile:ph.separatedProfile===true,system:ph.sg.system,uniqueAxis:ph.sg.uniqueAxis,ops:ph.ops,broadening:ph.broadening},
+    return C.profileParamsFor({key:ph.key,system:ph.sg.system,uniqueAxis:ph.sg.uniqueAxis,ops:ph.ops,broadening:ph.broadening},
       Object.assign({},ds.inst,{minFwhm:Math.max(1e-4,2*(ds.step || .01))}),ds.p);
   }
   function reflectionWidth(I,r){
@@ -888,7 +888,7 @@ RV.solve = (function () {
     vc.windows.forEach(function (w) { ui.log('  constraint: ' + describeConstraint(w), 'info'); });
     vc.warnings.forEach(function (w) { ui.log('  constraints: ' + w, 'warn'); });
     St.setBusy(true,'Wyckoff structure search…');
-    try { W.postMessage({ type: 'wyckoff-search', cell: I.cell, profileParams: I.profile, profileType: I.profile.profileType, symops: got.symops, wyckoffTable: got.setting.wyckoff,
+    try { W.postMessage({ type: 'wyckoff-search', cell: I.cell, profileParams: I.profile, symops: got.symops, wyckoffTable: got.setting.wyckoff,
                     targetComposition: formula, wyckoffZ: Z, wyckoffMaxSites: o.maxSites, wyckoffMaxRepeat: o.maxRepeat, densityMin: o.rhoMin, densityMax: o.rhoMax,
                     maxZSearches: o.maxZ, swarmParticles: o.particles, swarmIterations: o.iterations, swarmRestarts: o.restarts, minContact: o.minContact, shapeWeight: o.shapeWeight, polyProb: o.polyProb, seed: o.seed,
                     distanceConstraints: vc.windows, hklList: inp.hklList, applyLP: true, polarization: I.pol, wavelength: I.lambda, radiation: I.radiation }); } catch(e) { finishWy(e.message); return; }

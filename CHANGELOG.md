@@ -2,6 +2,19 @@
 
 Versions follow semantic versioning (MAJOR.MINOR.PATCH): a new feature or a change of behaviour raises MINOR, a correction raises PATCH, and a change that older projects or files cannot follow raises MAJOR.
 
+## 7.0.0 - 24 December 2026
+
+The code for two older ways to describe the peak shape is removed. Fits and calculated patterns are the same as in 6.1.0.
+
+1. **One model of the peak shape.** The instrument profile (Thompson-Cox-Hastings, pseudo-Voigt or split pseudo-Voigt) belongs to the dataset, and crystallite size and microstrain belong to the phase. Every phase made in the program already worked this way. The other model, a phase profile that included the instrument (parameters such as `p1.GU` and `p1.LX`), could only come from an old project, and is removed.
+2. **Peak-shape presets are removed**, with the files `Voigt_default.json`, `TCH_default.json` and `Split_default.json`. Nothing used their values for a new phase. Instrument calibrations are read and saved in **Datasets → Profile** as before. A JSON file that is neither a calibration nor an absorption table is refused, with the format that it has.
+3. **Project format 8.** A project no longer holds the profile type of a phase or the values of the presets. Projects of version 6 and earlier do not open.
+4. **History** lists the size and strain model of each phase, where it had the profile type.
+5. **GSAS-II export.** For a dataset without a phase, the README no longer says that the instrument coefficients are the defaults of the program. They are those of the dataset.
+6. **Documentation.** A powder CIF does not bring peak-shape parameters, and the names of the calibration buttons are corrected.
+
+Checked with 144 models (three instrument profiles, three methods, four space groups and four models of size and strain): the patterns, fitted values, uncertainties and χ² are identical to those of 6.1.0.
+
 ## 6.1.0 - 24 December 2026
 
 Corrections from two reviews of the whole program, and code that nothing used any more is removed. The project format is the same: projects of 6.0.0 and 6.0.1 open as before.

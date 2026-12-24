@@ -195,11 +195,6 @@ RV.panels = (function () {
 
   // ================================================================ Parameters
   var CELL_LABEL = { a: 'a', b: 'b', c: 'c', alpha: 'α', beta: 'β', gamma: 'γ' };
-  var PROF_UNIT = { GU: 'cdeg²', GV: 'cdeg²', GW: 'cdeg²', GP: 'cdeg²', LX: 'cdeg', U: 'cdeg²', V: 'cdeg²', W: 'cdeg²', X: 'cdeg', Y: 'cdeg',
-                    GU_L: 'cdeg²', GV_L: 'cdeg²', GW_L: 'cdeg²', LX_L: 'cdeg', GU_R: 'cdeg²', GV_R: 'cdeg²', GW_R: 'cdeg²', LX_R: 'cdeg' };
-  var PROF_TIP = { GU: 'Gaussian width, U tan²θ', GV: 'Gaussian width, V tanθ', GW: 'Gaussian width, W', GP: 'Gaussian width, P / cos²θ (size)', LX: 'Lorentzian width, X / cosθ (size)',
-                   eta: 'Lorentzian fraction of the pseudo-Voigt', U: 'Gaussian, U tan²θ', V: 'Gaussian, V tanθ', W: 'Gaussian, W', X: 'Lorentzian, X tanθ (strain)', Y: 'Lorentzian, Y / cosθ (size)',
-                   SL: 'Axial divergence, S/L', HL: 'Axial divergence, H/L', eta_split: 'Lorentzian fraction, both sides' };
   var collapsed = St.load('collapsed') || {};
   function groupsFor(ds) {
     var out = [], rows = [{ name: 'zero', label: 'zero', unit: '°', tip: 'Zero point: observed minus calculated 2θ' },
@@ -223,8 +218,8 @@ RV.panels = (function () {
       C.cellParams(ph.sg.system, ph.sg.uniqueAxis).forEach(function (c) { main.push({ name: kk + c, label: CELL_LABEL[c], unit: /^[abc]$/.test(c) ? 'Å' : '°', tip: 'Cell ' + CELL_LABEL[c] + ' of ' + ph.name }); });
       if (rv) main.push({ name: kk + 'po', label: 'PO r', unit: '', tip: 'March–Dollase r along (' + ph.poDir.join(' ') + '); 1 is no preferred orientation' });
       out.push({ key: ph.key, title: ph.name, sub: rv ? 'scale, cell, orientation' : 'cell (' + C.METHOD_LABELS[ph.method] + ': the intensities come from the pattern)', color: col, rows: main });
-      out.push({ key: ph.key + ':prof', title: ph.name, sub: C.usesSeparatedProfile(ph) ? 'Sample size / microstrain' : 'Peak broadening', color: col,
-                 rows: St.profileNames(ph).map(function (n) { return { name: kk + n, label: n, unit: /^(size|sizeAxial|sizeB|sizeC)$/.test(n) ? 'nm' : /^strain/.test(n) && n !== 'strainMix' ? 'ppm' : /^rot/.test(n) ? '°' : PROF_UNIT[n] || '', tip: ({size:'Crystallite size: isotropic or first ellipsoid principal size, nanometres',sizeAxial:'Crystallite size parallel to the size axis, nanometres',sizeB:'Second ellipsoid principal size, nanometres',sizeC:'Third ellipsoid principal size, nanometres',strain:'Isotropic or equatorial RMS microstrain in ppm',strainAxial:'Axial RMS microstrain in ppm',sizeMix:'Lorentzian fraction of size broadening (0 Gaussian, 1 Lorentzian)',strainMix:'Lorentzian fraction of microstrain broadening (0 Gaussian, 1 Lorentzian)'})[n] || (/^S[0-9]/.test(n) ? 'Stephens reciprocal-metric variance coefficient, ppm² Å⁻⁴' : PROF_TIP[n] || n) }; }) });
+      out.push({ key: ph.key + ':prof', title: ph.name, sub: 'Sample size / microstrain', color: col,
+                 rows: St.profileNames(ph).map(function (n) { return { name: kk + n, label: n, unit: /^(size|sizeAxial|sizeB|sizeC)$/.test(n) ? 'nm' : /^strain/.test(n) && n !== 'strainMix' ? 'ppm' : /^rot/.test(n) ? '°' : '', tip: ({size:'Crystallite size: isotropic or first ellipsoid principal size, nanometres',sizeAxial:'Crystallite size parallel to the size axis, nanometres',sizeB:'Second ellipsoid principal size, nanometres',sizeC:'Third ellipsoid principal size, nanometres',strain:'Isotropic or equatorial RMS microstrain in ppm',strainAxial:'Axial RMS microstrain in ppm',sizeMix:'Lorentzian fraction of size broadening (0 Gaussian, 1 Lorentzian)',strainMix:'Lorentzian fraction of microstrain broadening (0 Gaussian, 1 Lorentzian)'})[n] || (/^S[0-9]/.test(n) ? 'Stephens reciprocal-metric variance coefficient, ppm² Å⁻⁴' : n) }; }) });
       if (rv) ph.atoms.forEach(function (at) {
         var pre = kk + at.label + '.', r = [];
         ['x', 'y', 'z'].forEach(function (c, i) {

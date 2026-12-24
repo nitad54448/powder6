@@ -12,7 +12,6 @@
 //    * the worker had a reciprocal-precompute optimisation in evalVoigt
 //      (delta * inv_H_G instead of delta / H_G) that the main thread never
 //      received;
-//    * the main thread had getPseudoVoigtArea, which the worker never had;
 //    * the two had drifted apart in comments and in the arrangement of the
 //      getPeakFWHM polynomial.
 //
@@ -21,9 +20,8 @@
 //  peak shape and the refinement fitted another, and the report would have
 //  been perfectly self-consistent about the wrong answer.
 //
-//  This file is the merge: the worker's evaluation path (it is the faster one
-//  and it is the one the fit actually used) plus the main thread's
-//  getPseudoVoigtArea.
+//  This file is the merge: the worker's evaluation path, which is the faster one
+//  and the one the fit actually used.
 //
 //  Loading
 //  -------
@@ -35,8 +33,9 @@
 //    node    :  require('./profile.js')
 //
 //  Depends on constants.js for MIN_PROFILE_FWHM_DEG, softPositive,
-//  pvMixCoeffs, the PV_* areas, the GSAS_* conversions, the STEPHENS_*
-//  constants and the CALCULATION_WINDOW_* / PROFILE_WINDOW_MAX_DEG window.
+//  pvMixCoeffs, the PV_* areas, the GSAS_* conversions and the
+//  CALCULATION_WINDOW_* / PROFILE_WINDOW_MAX_DEG window, and on crystal.js for
+//  the cell vectors of a broadening that depends on the direction.
 //
 //  All width helpers return widths in DEGREES 2-theta.
 // ---------------------------------------------------------------------------
@@ -44,30 +43,28 @@
 'use strict';
 
 /**
- * A refinement parameter set. Only the fields each profile type consumes need
- * to be present; every read below is defensive (`params.GU || 0`).
+ * The profile of one phase in one dataset (RVCore.profileParamsFor): the
+ * instrument profile of the dataset, whose type is `profileType`, and the
+ * sample broadening of the phase. A coefficient that is absent counts as 0, a
+ * size as 1 µm and a mixing fraction of size or strain as 1.
  * @typedef {object} ProfileParams
  * @property {('simple_pvoigt'|'split_pvoigt'|'tch_aniso')} profileType
- * @property {number} [GU] @property {number} [GV] @property {number} [GW]
- * @property {number} [GP] @property {number} [LX] @property {number} [eta]
- * @property {number} [shft]  Sample displacement, micrometre-ish GSAS units.
- * @property {number} [trns]  Sample transparency.
- * @property {number} [GU_L] @property {number} [GV_L] @property {number} [GW_L]
- * @property {number} [LX_L] @property {number} [GU_R] @property {number} [GV_R]
- * @property {number} [GW_R] @property {number} [LX_R]
- * @property {number} [eta_split] @property {number} [shft_split]
- * @property {number} [trns_split]
  * @property {number} [U] @property {number} [V] @property {number} [W]
- * @property {number} [X] @property {number} [Y]
- * @property {number} [S400] @property {number} [S040] @property {number} [S004]
- * @property {number} [S220] @property {number} [S202] @property {number} [S022]
- * @property {number} [eta_aniso] Stephens G/L split; STEPHENS_DEFAULT_ETA if absent.
+ * @property {number} [X] @property {number} [Y] @property {number} [Z]
+ * @property {number} [U_L] @property {number} [V_L] @property {number} [W_L]
+ * @property {number} [X_L] @property {number} [U_R] @property {number} [V_R]
+ * @property {number} [W_R] @property {number} [X_R]
+ * @property {number} [eta] @property {number} [eta_split]
  * @property {number} [SL] Axial divergence, low side.
  * @property {number} [HL] Axial divergence, high side.
+ * @property {object} [broadening] The models of size and strain, with their axes.
+ * @property {number} [size] µm @property {number} [strain] ppm
+ * @property {number} [sizeMix] @property {number} [strainMix]
+ * @property {number} [sampleDisp] @property {number} [sampleTransp]
  */
 
 /**
- * One reflection. h/k/l are the indices used for the anisotropic-strain sum;
+ * One reflection. h/k/l are the indices that the direction of a broadening is taken from;
  * `d` is the d-spacing in angstrom.
  * @typedef {object} Reflection
  * @property {number} [h] @property {number} [k] @property {number} [l]
@@ -93,7 +90,7 @@
  * @property {number} pedestal    Profile value at max_d, subtracted off.
  * @property {number} fwhm_total  Actual pedestal-subtracted FWHM, degrees (computed lazily).
  * @property {number} analyticArea Exact area of the UNTRUNCATED symmetric shape
- *                                 (getPseudoVoigtArea adds the asymmetry).
+ *                                 (preparedProfileArea adds the asymmetry).
  * @property {number} Cg          4*ln2, the Gaussian exponent coefficient.
  */
 
@@ -101,40 +98,23 @@
  * Peak position shift from sample displacement and sample transparency.
  *
  * @param {number} tth 2-theta, degrees.
- * @param {ProfileParams} params
+ * @param {number} disp   Sample displacement, micrometre-ish GSAS units.
+ * @param {number} transp Sample transparency.
  * @returns {number} Shift to ADD to the Bragg position, degrees 2-theta.
- *          Always 0 for tch_aniso, which models no shift.
  */
-function calculatePeakShift(tth, params) {
-     if (!params || !params.profileType) return 0;
-    const profileType = params.profileType;
-    
-    const calcShift = (tth, shft, trns) => {
-        const thetaRad = tth * (Math.PI / 180) / 2;
-        if (Math.abs(thetaRad - Math.PI / 2.0) < 1e-6) return 0;
-        const cosTheta = Math.cos(thetaRad);
-        const sin2Theta = Math.sin(2 * thetaRad);
-        const displacementShift = -(shft / 1000) * cosTheta * (180 / Math.PI);
-        const transparencyShift = trns * sin2Theta * (180 / Math.PI);
-        const totalShift = displacementShift + transparencyShift;
-        return isFinite(totalShift) ? totalShift : 0;
-    };
-
-    switch (profileType) {
-        case "simple_pvoigt":
-            return calcShift(tth, params.shft || 0, params.trns || 0);
-        case "split_pvoigt":
-            return calcShift(tth, params.shft_split || 0, params.trns_split || 0);
-        case "tch_aniso":
-        default:
-            return 0; // No shift for TCH profile
-    }
+function calculatePeakShift(tth, disp, transp) {
+    const thetaRad = tth * (Math.PI / 180) / 2;
+    if (Math.abs(thetaRad - Math.PI / 2.0) < 1e-6) return 0;
+    const cosTheta = Math.cos(thetaRad);
+    const sin2Theta = Math.sin(2 * thetaRad);
+    const displacementShift = -(disp / 1000) * cosTheta * (180 / Math.PI);
+    const transparencyShift = transp * sin2Theta * (180 / Math.PI);
+    const totalShift = displacementShift + transparencyShift;
+    return isFinite(totalShift) ? totalShift : 0;
 }
 
-// The GSAS / Stephens unit conventions and constants
-// (GSAS_GAUSSIAN_TO_DEG, GSAS_LORENTZIAN_TO_DEG, STEPHENS_PREFACTOR,
-//  STEPHENS_DEFAULT_ETA) now live in constants.js, together with the full
-// explanation of the conventions and of every numeric value.
+// The GSAS unit conventions and constants (GSAS_GAUSSIAN_TO_DEG,
+// GSAS_LORENTZIAN_TO_DEG) are in constants.js, with the full explanation.
 
 /**
  * Caglioti sigma^2 (GSAS centidegree^2 / 8ln2) -> Gaussian FWHM in degrees.
@@ -190,13 +170,13 @@ function softFloor(x, f) {
 /**
  * Floors the profile widths at the resolvable FWHM.
  *
- * FIX: the floor used to be applied to GW and LX individually, via hard bounds
- * in getParameterMapping. But sigma^2 = GU tan^2(th) + GV tan(th) + GW +
- * GP/cos^2(th), so bounding GW alone is simultaneously too weak -- GV < 0 can
+ * The floor is not a hard bound on W and X themselves. The variance is
+ * U tan^2(th) + V tan(th) + W plus that of the sample, so bounding W alone is
+ * simultaneously too weak -- V < 0 can
  * still collapse the peak at low angle -- and too strong, since it ignores what
- * the other terms already contribute. And a HARD bound is what killed the
- * Jacobian column: once a width sat on its floor the finite difference returned
- * exactly zero and the parameter was frozen for the rest of the fit.
+ * the other terms already contribute. And a HARD bound kills the Jacobian
+ * column: once a width sits on its floor the finite difference is exactly zero
+ * and the parameter is frozen for the rest of the fit.
  *
  * Both COMPONENTS are floored, not just the convoluted total: simple_pvoigt and
  * split_pvoigt give the Gaussian and the Lorentzian independent widths, so one
@@ -217,104 +197,6 @@ function applyFwhmFloor(gamma_G, gamma_L, minFwhmDeg) {
         gamma_L: softFloor(gamma_L, fwhmMin)
     };
 }
-
-/**
- * Calculates widths for simple_pvoigt (GSAS units → degrees 2θ).
- */
-/**
- * @param {number} tth   2-theta, degrees.
- * @param {Reflection} hkl
- * @param {ProfileParams} params
- * @param {number} safeThetaRad     theta in radians, clamped below pi/2.
- * @param {number} tanTheta
- * @param {number} cosTheta_safe    cos(theta), floored at 1e-9.
- * @param {number} cosThetaSq_safe  cos^2(theta), floored at 1e-9.
- * @returns {Widths} Unfloored widths for simple_pvoigt.
- */
-function _calculateWidths_Simple(tth, hkl, params, safeThetaRad, tanTheta, cosTheta_safe, cosThetaSq_safe) {
-    if (params.separated) return gsasCwComponents(tth,hkl,params);
-    const fwhmMin = params.minFwhm > 0 ? params.minFwhm : MIN_PROFILE_FWHM_DEG;
-    let gamma_G = fwhmMin;
-    let gamma_L = fwhmMin;
-
-    const GU = params.GU || 0;
-    const GV = params.GV || 0;
-    const GW = params.GW || 0;
-    const GP = params.GP || 0;
-    const LX = params.LX || 0;
-
-    //   Caglioti in cdeg²/(8 ln2). Convert √σ² to FWHM in degrees.
-    const sigma_sq_cdeg2 = GU * tanTheta * tanTheta + GV * tanTheta + GW + GP / cosThetaSq_safe;
-    gamma_G = gaussianFromSigmaSq(sigma_sq_cdeg2, fwhmMin);
-    //   Lorentzian (size only) in centidegrees → degrees.
-    const gL_cdeg = LX / cosTheta_safe;
-    gamma_L = lorentzianFromGamma(gL_cdeg, fwhmMin);
-
-    return { gamma_G, gamma_L };
-}
-
-/**
- * Calculates widths for split_pvoigt (GSAS units → degrees 2θ).
- */
-/**
- * @param {number} tth   2-theta, degrees.
- * @param {Reflection} hkl
- * @param {ProfileParams} params
- * @param {('left'|'right'|'center')} side Which flank's parameters to use.
- * @param {number} safeThetaRad
- * @param {number} tanTheta
- * @param {number} cosTheta_safe
- * @param {number} cosThetaSq_safe
- * @returns {Widths} Unfloored widths for split_pvoigt.
- */
-function _calculateWidths_Split(tth, hkl, params, side, safeThetaRad, tanTheta, cosTheta_safe, cosThetaSq_safe) {
-    if (params.separated) {
-        const flank = side === 'left' ? '_L' : '_R';
-        return gsasCwComponents(tth,hkl,Object.assign({},params,{U:params['U'+flank],V:params['V'+flank],W:params['W'+flank],X:params['X'+flank],Y:0,Z:0}));
-    }
-    const fwhmMin = params.minFwhm > 0 ? params.minFwhm : MIN_PROFILE_FWHM_DEG;
-    let gamma_G = fwhmMin;
-    let gamma_L = fwhmMin;
-    let GU, GV, GW, LX;
-
-    if (side === 'left') {
-        GU = params.GU_L || 0;
-        GV = params.GV_L || 0;
-        GW = params.GW_L || 0;
-        LX = params.LX_L || 0;
-    } else { // 'right' or 'center'
-        GU = params.GU_R || 0;
-        GV = params.GV_R || 0;
-        GW = params.GW_R || 0;
-        LX = params.LX_R || 0;
-    }
-
-    const sigma_sq_cdeg2 = GU * tanTheta * tanTheta + GV * tanTheta + GW;  //  no GP for split
-    gamma_G = gaussianFromSigmaSq(sigma_sq_cdeg2, fwhmMin);
-    const gL_cdeg = LX / cosTheta_safe;
-    gamma_L = lorentzianFromGamma(gL_cdeg, fwhmMin);
-
-    return { gamma_G, gamma_L };
-}
-
-/**
- * Calculates widths for tch_aniso (GSAS units → degrees 2θ).
- *   U,V,W   are GSAS GU,GV,GW.
- *   X       is GSAS LX  (Lorentzian, size-like, / cosθ).
- *   Y       is GSAS LY  (Lorentzian, strain-like, · tanθ).
- *   (FullProf names them the other way round: X tanθ, Y / cosθ.)
- *   Stephens contribution is added in canonical TOPAS / GSAS-II form.
- */
-/**
- * @param {number} tth   2-theta, degrees.
- * @param {Reflection} hkl
- * @param {ProfileParams} params
- * @param {number} safeThetaRad     theta in radians, clamped below pi/2.
- * @param {number} tanTheta
- * @param {number} cosTheta_safe    cos(theta), floored at 1e-9.
- * @param {number} cosThetaSq_safe  cos^2(theta), floored at 1e-9.
- * @returns {Widths} Unfloored widths for tch_aniso.
- */
 
 /** Independent Stephens quartic terms in the current conventional setting. */
 function gsasStrainKeys(system, axis) {
@@ -379,6 +261,15 @@ function gsasStephensVariance(h, params) {
     return sum;
 }
 
+/**
+ * The instrument and sample contributions to the widths of one reflection, and
+ * the two widths that they make: gamma_G and gamma_L, in degrees 2-theta. All
+ * other values are in GSAS units (cdeg², cdeg). Without a reflection (hkl null)
+ * the sample broadening is the isotropic one.
+ *
+ * The instrument: variance U tan²θ + V tanθ + W, Lorentzian X/cosθ + Y tanθ + Z
+ * (GSAS and GSAS-II names; FullProf uses X and Y the other way round).
+ */
 function gsasCwComponents(tth, hkl, params) {
     const theta=tth*Math.PI/360, tan=Math.tan(theta), cos=Math.max(1e-9,Math.cos(theta));
     const reference = !hkl;
@@ -423,123 +314,26 @@ function gsasCwComponents(tth, hkl, params) {
         gamma_G:gaussianFromSigmaSq(instrumentSigma+sampleSigma, fwhmMin),gamma_L:lorentzianFromGamma(instrumentGamma+sampleGamma, fwhmMin)};
 }
 
-function _calculateWidths_TCH(tth, hkl, params, safeThetaRad, tanTheta, cosTheta_safe, cosThetaSq_safe) {
-    if (params.separated) return gsasCwComponents(tth,hkl,params);
-    const fwhmMin = params.minFwhm > 0 ? params.minFwhm : MIN_PROFILE_FWHM_DEG;
-    let gamma_G = fwhmMin;
-    let gamma_L = fwhmMin;
-
-    const U = params.U || 0;
-    const V = params.V || 0;
-    const W = params.W || 0;
-    const X = params.X || 0;     //  GSAS LX  (size   / cosθ)
-    const Y = params.Y || 0;     //  GSAS LY  (strain · tanθ)
-
-    const sigma_sq_cdeg2 = U * tanTheta * tanTheta + V * tanTheta + W;
-    gamma_G = gaussianFromSigmaSq(sigma_sq_cdeg2, fwhmMin);
-    const gL_cdeg = X / cosTheta_safe + Y * tanTheta;
-    gamma_L = lorentzianFromGamma(gL_cdeg, fwhmMin);
-
-    //   Stephens anisotropic strain (orthorhombic-and-up form).
-    //   Higher-symmetry systems collapse via the symmetry constraints
-    //   applied on the main thread before parameters arrive here.
-    if (hkl && hkl.d && hkl.h_orig !== undefined) {
-        const d_sq = hkl.d * hkl.d;
-        if (d_sq > 1e-9) {
-            const h_val = hkl.h_orig, k_val = hkl.k_orig, l_val = hkl.l_orig;
-            const h2 = h_val*h_val, k2 = k_val*k_val, l2 = l_val*l_val;
-            const h4 = h2*h2,        k4 = k2*k2,        l4 = l2*l2;
-
-            const S400 = params.S400 || 0, S040 = params.S040 || 0, S004 = params.S004 || 0;
-            const S220 = params.S220 || 0, S202 = params.S202 || 0, S022 = params.S022 || 0;
-
-
-            let M_HKL = 0;
-            if (params.system === 'hexagonal' || params.system === 'trigonal' || params.system === 'rhombohedral') {
-                const hk_term = h2 + h_val * k_val + k2;
-                M_HKL = S400 * hk_term * hk_term + S004 * l4 + S202 * hk_term * l2;
-            } else {
-                M_HKL = S400*h4 + S040*k4 + S004*l4 + S220*h2*k2 + S202*h2*l2 + S022*k2*l2;
-            }
-
-            if (M_HKL > 0 && isFinite(M_HKL)) {
-                const pp = d_sq * Math.sqrt(M_HKL) / 1000.0;
-                const aniso_total = STEPHENS_PREFACTOR * pp * tanTheta;
-                const eta_a = (typeof params.eta_aniso === 'number')
-                              ? Math.max(0, Math.min(1, params.eta_aniso))
-                              : STEPHENS_DEFAULT_ETA;
-                const aniso_L = aniso_total * eta_a;
-                const aniso_G = aniso_total * (1 - eta_a);
-                if (isFinite(aniso_L) && aniso_L > 0) gamma_L += aniso_L;
-                if (isFinite(aniso_G) && aniso_G > 0) {
-                    gamma_G = Math.sqrt(gamma_G*gamma_G + aniso_G*aniso_G);
-                }
-            }
-        }
-    }
-
-    return { gamma_G, gamma_L };
-}
-
-
-/**
- * Calculates Gaussian and Lorentzian width components (gamma_G, gamma_L)
- * This is now a DISPATCHER function.
- */
 /**
  * Gaussian and Lorentzian FWHM for one reflection, floored at the resolvable
- * width. The single entry point for widths -- nothing else should call the
- * per-type helpers.
+ * width. The single entry point for widths.
  *
  * @param {number} tth 2-theta, degrees.
- * @param {Reflection} hkl
+ * @param {Reflection|null} hkl
  * @param {ProfileParams} params
- * @param {('left'|'right'|'center')} [side='center'] Only meaningful for
- *        split_pvoigt.
+ * @param {('left'|'right')} [side='right'] The flank of a split_pvoigt, which
+ *        has its own U, V, W and X and neither Y nor Z.
  * @returns {Widths} Both in DEGREES 2-theta, both >= MIN_PROFILE_FWHM_DEG.
  */
-function calculateProfileWidths(tth, hkl, params, side = 'center') {
-    const fwhmMin = params && params.minFwhm > 0 ? params.minFwhm : MIN_PROFILE_FWHM_DEG;
-    if (!params || !params.profileType) {
-        return { gamma_G: fwhmMin, gamma_L: fwhmMin };
-    }
-    
-    const profileType = params.profileType;
-    const thetaRad = tth * (Math.PI / 180) / 2;
-
-    const MAX_ANGLE_RAD = Math.PI / 2.0 - 1e-6;
-    const safeThetaRad = Math.min(thetaRad, MAX_ANGLE_RAD);
-     if (safeThetaRad < 1e-6) {
-         return { gamma_G: fwhmMin, gamma_L: fwhmMin };
-     }
-
-    const tanTheta = Math.tan(safeThetaRad);
-    const cosTheta = Math.cos(safeThetaRad);
-    const cosTheta_safe = Math.max(cosTheta, 1e-9);
-    const cosThetaSq_safe = Math.max(cosTheta * cosTheta, 1e-9);
-
-    let widths = { gamma_G: fwhmMin, gamma_L: fwhmMin };
-
-    //   Dispatch to specific width calculators  
-    switch (profileType) {
-        case "simple_pvoigt":
-            widths = _calculateWidths_Simple(tth, hkl, params, safeThetaRad, tanTheta, cosTheta_safe, cosThetaSq_safe);
-            break;
-        case "split_pvoigt":
-            widths = _calculateWidths_Split(tth, hkl, params, side, safeThetaRad, tanTheta, cosTheta_safe, cosThetaSq_safe);
-            break;
-        case "tch_aniso":
-            widths = _calculateWidths_TCH(tth, hkl, params, safeThetaRad, tanTheta, cosTheta_safe, cosThetaSq_safe);
-            break;
-    }
-
+function calculateProfileWidths(tth, hkl, params, side = 'right') {
+    const fwhmMin = params.minFwhm > 0 ? params.minFwhm : MIN_PROFILE_FWHM_DEG;
+    if (tth * (Math.PI / 180) / 2 < 1e-6) return { gamma_G: fwhmMin, gamma_L: fwhmMin };
+    const flank = side === 'left' ? '_L' : '_R';
+    const widths = gsasCwComponents(tth, hkl, params.profileType !== 'split_pvoigt' ? params :
+        Object.assign({}, params, { U: params['U' + flank], V: params['V' + flank], W: params['W' + flank], X: params['X' + flank], Y: 0, Z: 0 }));
     return applyFwhmFloor(widths.gamma_G, widths.gamma_L, fwhmMin);
 }
 
-
-/**
- * Calculates the total FWHM of a TCH/Split peak from its Gaussian and Lorentzian components.
- */
 /**
  * Convoluted pseudo-Voigt FWHM from the two component widths, via the
  * Thompson-Cox-Hastings (1987) fifth-order polynomial approximation to the
@@ -566,14 +360,6 @@ function getPeakFWHM(gamma_G, gamma_L) {
 
 /**
  * Reads a pseudo-Voigt mixing fraction, clamped to [0, 1].
- *
- * ONE FUNCTION, FOUR CALLERS, ON PURPOSE. prepareVoigt builds the peak SHAPE
- * from eta and getPseudoVoigtArea computes the AREA that shape is normalised
- * by. If the two ever read eta by different rules the normalisation stops
- * matching the thing it normalises, and the intensities come out wrong by a
- * factor that varies with eta -- silently, since both halves still look
- * reasonable on their own. Both flanks of the split profile have the same
- * requirement. Reading it in one place is what stops that.
  *
  * `??`-style, NOT `||`. eta = 0 is a legitimate value -- it is a pure
  * Gaussian -- and `|| 0.5` turned it into a 50/50 mix without saying so:
@@ -620,7 +406,7 @@ function prepareVoigt(tth_peak, x0, hkl, params) {
     let fwhm_total;
 
     if (profileType === "simple_pvoigt") {
-        const { gamma_G, gamma_L } = calculateProfileWidths(tth_peak, hkl, params, 'center');
+        const { gamma_G, gamma_L } = calculateProfileWidths(tth_peak, hkl, params);
         const H_G = Math.max(1e-9, gamma_G), H_L = Math.max(1e-9, gamma_L);
         const eta = readEta(params.eta);
         fwhm_total = getPeakFWHM(H_G, H_L);
@@ -656,7 +442,7 @@ prep = { type: 2, x0, asym_param, H_G_L, H_L_L, H_G_R, H_L_R,
                           + 0.5 * (mixR.cL * PV_LORENTZ_AREA * H_L_R
                                  + mixR.cG * PV_GAUSS_AREA   * H_G_R);
     } else { // tch_aniso
-        const { gamma_G, gamma_L } = calculateProfileWidths(tth_peak, hkl, params, 'center');
+        const { gamma_G, gamma_L } = calculateProfileWidths(tth_peak, hkl, params);
         const H_G = Math.max(1e-9, gamma_G), H_L = Math.max(1e-9, gamma_L);
         const fwhm = Math.max(1e-9, getPeakFWHM(H_G, H_L));
         let eta = 0;
@@ -836,18 +622,7 @@ function asymmetryAreaCorrection(prep) {
     return total;
 }
 
-/**
- * Integrated area under a UNIT-HEIGHT pseudo-Voigt, free of the truncation
- * bias in the drawn profile (the tails cut at the window are counted, as the
- * background takes them up in the data), and with the change of area the
- * SL/HL asymmetry makes. Used to convert peak heights to integrated
- * intensities.
- *
- * @param {number} tth_peak 2-theta, degrees.
- * @param {Reflection} hkl
- * @param {ProfileParams} params
- * @returns {number} Area in degrees 2-theta per unit height; 1.0 on failure.
- */
+/** The FWHM of the shape as it is drawn: truncated and with its pedestal taken off, degrees 2-theta. */
 function preparedProfileFwhm(prep) {
     const half=0.5*evalVoigt(prep.x0,prep);if(!(half>0))return NaN;
     let total=0;
@@ -857,78 +632,20 @@ function preparedProfileFwhm(prep) {
     }return total;
 }
 
+/**
+ * Integrated area under a UNIT-HEIGHT pseudo-Voigt, free of the truncation
+ * bias in the drawn profile (the tails cut at the window are counted, as the
+ * background takes them up in the data), and with the change of area the
+ * SL/HL asymmetry makes. Used to convert peak heights to integrated
+ * intensities.
+ *
+ * @param {VoigtPrep} prep
+ * @returns {number} Area in degrees 2-theta per unit height.
+ */
 function preparedProfileArea(prep) {
     if(!prep)return NaN;
     if(!(prep.integratedArea>0))prep.integratedArea=prep.analyticArea+asymmetryAreaCorrection(prep);
     return prep.integratedArea;
-}
-
-function getPseudoVoigtArea(tth_peak, hkl, params) {
-    const GAUSS_AREA_CONST = PV_GAUSS_AREA;
-    const LORENTZ_AREA_CONST = PV_LORENTZ_AREA;
-
-    if (!params || !params.profileType) return 1.0;
-
-    // FIX: delegate to prepareVoigt so this can never drift out of the
-    // eta convention evalVoigt uses. prep.analyticArea is the exact
-    // area of the untruncated unit-height mixture; the switch below is
-    // kept only as a fallback if prepareVoigt is unavailable.
-    try {
-        const prep = prepareVoigt(tth_peak, tth_peak, hkl, params);
-        const area = preparedProfileArea(prep);
-        if (isFinite(area) && area > 0) return area;
-    } catch (e) { /* fall through to the analytic switch */ }
-
-    const profileType = params.profileType;
-
-    switch (profileType) {
-        case "simple_pvoigt": {
-            const { gamma_G, gamma_L } = calculateProfileWidths(tth_peak, hkl, params, 'center');
-            const gG = Math.max(1e-9, gamma_G);
-            const gL = Math.max(1e-9, gamma_L);
-            const area_G = gG * GAUSS_AREA_CONST;
-            const area_L = gL * LORENTZ_AREA_CONST;
-            const currentEta = readEta(params.eta);
-            const totalArea = currentEta * area_L + (1 - currentEta) * area_G;
-            return isFinite(totalArea) && totalArea > 0 ? totalArea : 1.0;
-        }
-        
-        case "split_pvoigt": {
-            // We must approximate the area of the split function.
-            // We'll average the areas calculated from the left and right widths.
-            const { gamma_G: gG_L, gamma_L: gL_L } = calculateProfileWidths(tth_peak, hkl, params, 'left');
-            const { gamma_G: gG_R, gamma_L: gL_R } = calculateProfileWidths(tth_peak, hkl, params, 'right');
-            
-            const currentEta = readEta(params.eta_split);
-            
-            const area_G_L = Math.max(1e-9, gG_L) * GAUSS_AREA_CONST;
-            const area_L_L = Math.max(1e-9, gL_L) * LORENTZ_AREA_CONST;
-            const totalArea_L = currentEta * area_L_L + (1 - currentEta) * area_G_L;
-
-            const area_G_R = Math.max(1e-9, gG_R) * GAUSS_AREA_CONST;
-            const area_L_R = Math.max(1e-9, gL_R) * LORENTZ_AREA_CONST;
-            const totalArea_R = currentEta * area_L_R + (1 - currentEta) * area_G_R;
-            
-            const totalArea = (totalArea_L + totalArea_R) / 2.0;
-            return isFinite(totalArea) && totalArea > 0 ? totalArea : 1.0;
-        }
-
-        case "tch_aniso": {
-            const { gamma_G, gamma_L } = calculateProfileWidths(tth_peak, hkl, params, 'center');
-            const gG = Math.max(1e-9, gamma_G);
-            const gL = Math.max(1e-9, gamma_L);
-            
-            const fwhm = getPeakFWHM(gG, gL);
-            const ratio = (fwhm > 1e-9) ? gL / fwhm : 0;
-            const eta_calc = 1.36603 * ratio - 0.47719 * (ratio * ratio) + 0.11116 * Math.pow(ratio, 3);
-            const currentEta = Math.max(0, Math.min(1, eta_calc));
-            const area_G_combined = fwhm * GAUSS_AREA_CONST;
-            const area_L_combined = fwhm * LORENTZ_AREA_CONST;
-            const totalArea = currentEta * area_L_combined + (1 - currentEta) * area_G_combined;
-            return isFinite(totalArea) && totalArea > 0 ? totalArea : 1.0;
-        }
-    }
-    return 1.0; // Default
 }
 
 
@@ -1031,7 +748,7 @@ function buildPeakContributions(tthAxis, hklList, params) {
     const lambdaRatio = doubletEnabled ? (lambda2 / lambda1) : 1.0;
 
     const reference = new Array(hklList.length);
-    const shifted = t => t + calculatePeakShift(t,{profileType:"simple_pvoigt",shft:params.sampleDisp || 0,trns:params.sampleTransp || 0});
+    const shifted = t => t + calculatePeakShift(t, params.sampleDisp || 0, params.sampleTransp || 0);
     const push = (peakIndex, weight, prep, centre) => {
         if (!prep || !Number.isFinite(prep.max_d)) return;
         const lo = centre - prep.max_d;
@@ -1058,10 +775,9 @@ function buildPeakContributions(tthAxis, hklList, params) {
         const peak = hklList[j];
         if (!hasRenderablePosition(peak)) continue;
         const bragg = Number.isFinite(peak.braggTth)?peak.braggTth:peak.tth;
-        const basePos1 = shifted(bragg) + zeroShift;
-        const peakPos1 = basePos1 + calculatePeakShift(basePos1, params);
-        reference[j]=prepareVoigt(basePos1, peakPos1, peak, params);
-        push(j, 1.0, reference[j], peakPos1);
+        const pos1 = shifted(bragg) + zeroShift;
+        reference[j]=prepareVoigt(pos1, pos1, peak, params);
+        push(j, 1.0, reference[j], pos1);
     }
 
     if (doubletEnabled) {
@@ -1072,14 +788,13 @@ function buildPeakContributions(tthAxis, hklList, params) {
             const sinTheta2 = Math.sin((Number.isFinite(peak.braggTth)?peak.braggTth:peak.tth) * deg2rad / 2.0) * lambdaRatio;
             if (Math.abs(sinTheta2) >= 1) continue;
             const tth2 = 2 * Math.asin(sinTheta2) / deg2rad;
-            const basePos2 = shifted(tth2) + zeroShift;
-            const peakPos2 = basePos2 + calculatePeakShift(basePos2, params);
-            const prep2=prepareVoigt(basePos2, peakPos2, peak, secondaryParams), prep1=reference[j];
+            const pos2 = shifted(tth2) + zeroShift;
+            const prep2=prepareVoigt(pos2, pos2, peak, secondaryParams), prep1=reference[j];
             // The radiation weight is an area/source ratio, independent of width.
             const lpRatio=Number.isFinite(params.polK) && typeof sharkoLp==='function'
-                ? sharkoLp(basePos2,{K:params.polK})/sharkoLp(prep1.x0,{K:params.polK}):1;
+                ? sharkoLp(pos2,{K:params.polK})/sharkoLp(prep1.x0,{K:params.polK}):1;
             const weight=ratio21*preparedProfileArea(prep1)/preparedProfileArea(prep2)*lpRatio;
-            push(j, weight, prep2, peakPos2);
+            push(j, weight, prep2, pos2);
         }
     }
     return out;
@@ -1177,7 +892,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         sharkoErfc, calculatePeakShift,
         gaussianFromSigmaSq, lorentzianFromGamma, softFloor, applyFwhmFloor,
-        calculateProfileWidths, getPeakFWHM, getPseudoVoigtArea, asymmetryAreaCorrection,
+        calculateProfileWidths, getPeakFWHM, asymmetryAreaCorrection,
         prepareVoigt, evalVoigt, preparedProfileArea, preparedProfileFwhm, gsasStephensVariance,
         hasRenderablePosition, hasRenderableIntensity,
         buildPeakContributions, accumulatePattern, intensityDerivativeColumn,

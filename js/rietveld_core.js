@@ -9,7 +9,7 @@
 
      buildPeakContributions()   positions, Ka2, widths, windows       (profile.js)
      intensityDerivativeColumn()  the unit-height profile of a reflection
-     getPseudoVoigtArea()       area of the unit-height profile
+     preparedProfileArea()      area of the unit-height profile
      calculatePeakShift()       sample displacement and transparency
      normaliseCell(), buildInvDsq(), metricTensor(), fracDistance(),
      cellVolume(), sharkoLp()                                         (crystal.js)
@@ -71,7 +71,8 @@
      zero  disp  transp  bkg0 .. bkgN-1  bga0 .. bgaN-1   the dataset
      p1.scale                                           phase p1 in the dataset
      p1.a .. p1.gamma                                   the free cell edges/angles
-     p1.GU p1.GV ...                                    profile (by profile type)
+     inst.U inst.V ...                                  the instrument profile of the dataset (by its type)
+     p1.size p1.strain ...                              sample broadening of the phase (by its models)
      p1.po                                              March-Dollase r
      p1.Fe1.x  p1.Fe1.y  p1.Fe1.z  p1.Fe1.occ  p1.Fe1.B atoms
 
@@ -390,9 +391,11 @@ function formFactor(ff, radiation, s) {
 }
 
 // ---------------------------------------------------------------------------
-//  PROFILE PARAMETERS, BY PROFILE TYPE (names as profile.js reads them)
+//  PROFILE PARAMETERS (names as profile.js reads them): the instrument, of a dataset, and the sample, of a phase
 // ---------------------------------------------------------------------------
 
+// The start values are a Gaussian variance of 4.5 cdeg^2 at its minimum, positive at every angle, X = 1 and no
+// strain-like or asymmetry term. SL = HL = 0 because axial asymmetry belongs to a calibration.
 var INSTRUMENT_PROFILE = [['U',2],['V',-2],['W',5],['X',1],['Y',0],['Z',0],['SL',0],['HL',0]];
 var SAMPLE_PROFILE = [['size',1],['sizeAxial',1],['sizeB',1],['sizeC',1],['rotA',0],['rotB',0],['rotC',0],['strain',0],['strainAxial',0],['sizeMix',1],['strainMix',1]];
 ['400','040','004','220','202','022','310','301','130','103','031','013','211','121','112'].forEach(function (n) { SAMPLE_PROFILE.push(['S'+n,0]); });
@@ -411,26 +414,8 @@ function sampleProfileNames(system, uniqueAxis, broadening, ops) {
     else { var basis=gsasStephensBasis(ops);out=out.concat(basis?basis.map(function(t){return t.name;}):gsasStrainKeys(system, uniqueAxis)); }
     return out;
 }
-// The TCH start values are the Gaussian polynomial of the other two families
-// (2, -2, 5: variance 4.5 cdeg^2 at its minimum and positive at every angle),
-// X = LX = 1 (size, /cos) and no strain or asymmetry term. The set this
-// replaces (17.4, -45.2, 16.5) has a NEGATIVE variance from 47.4 to 130.3 deg
-// 2theta (minimum -12.854 cdeg^2 at 104.8 deg): every TCH refinement started with
-// no Gaussian component over most of the pattern, the width floor hid it, the
-// coefficients had no effect on the fit there and could not be refined back --
-// and the same start values shipped in TCH_default.json, which then overrode
-// this list, carried X and Y the other way round.
-// SL = HL = 0 because axial asymmetry belongs to the instrument calibration;
-// 0.1/-0.25 made the asymmetry coefficient 0.89 at 10 deg 2theta, which
-// compresses one flank to a tenth of its width.
-var PROFILE_PARAMS = {
-    gsas_cw: SAMPLE_PROFILE,
-    simple_pvoigt: [['GU', 2], ['GV', -2], ['GW', 5], ['GP', 0], ['LX', 1], ['eta', 0.5]],
-    tch_aniso: [['U', 2], ['V', -2], ['W', 5], ['X', 1], ['Y', 0], ['SL', 0], ['HL', 0]],
-    split_pvoigt: [['GU_L', 2], ['GV_L', -2], ['GW_L', 5], ['LX_L', 1], ['GU_R', 2], ['GV_R', -2], ['GW_R', 5], ['LX_R', 1], ['eta_split', 0.5]]
-};
-var PROFILE_LABELS = { gsas_cw: 'Thompson-Cox-Hastings', simple_pvoigt: 'Pseudo-Voigt', tch_aniso: 'Thompson-Cox-Hastings', split_pvoigt: 'Split pseudo-Voigt' };
-var INSTRUMENT_PROFILE_TYPES = ['tch_aniso','simple_pvoigt','split_pvoigt'];
+var PROFILE_LABELS = { tch_aniso: 'Thompson-Cox-Hastings', simple_pvoigt: 'Pseudo-Voigt', split_pvoigt: 'Split pseudo-Voigt' };
+var INSTRUMENT_PROFILE_TYPES = Object.keys(PROFILE_LABELS);
 
 // Canonical instrument coefficients. X always means /cos(theta), Y tan(theta).
 // Voigt retains its independent mixture; Split retains each flank separately.
@@ -440,7 +425,6 @@ function instrumentProfileParams(type) {
     return INSTRUMENT_PROFILE;
 }
 var ALL_INSTRUMENT_PROFILE = INSTRUMENT_PROFILE.concat([['eta',0.5]], instrumentProfileParams('split_pvoigt'));
-function usesSeparatedProfile(phase) { return phase.profileType === 'gsas_cw' || phase.separatedProfile === true; }
 
 // ---------------------------------------------------------------------------
 //  PARAMETER NAMES
@@ -484,8 +468,7 @@ function defaultLimits(name, value) {
             if (/^size(?:Axial|B|C)?$/.test(c.comp)) return [0.001, 10];
             if (/^(sizeMix|strainMix)$/.test(c.comp)) return [0, 1];
             if (/^strain/.test(c.comp)) return [0, 1e6];
-            if (/^S(?:400|040|004)$/.test(c.comp)) return [0, Infinity];
-            return /^eta/.test(c.comp) ? [0, 1] : /^(LX|LX_L|LX_R|X|Y|GP)$/.test(c.comp) ? [0, Infinity] : [-Infinity, Infinity];
+            return /^S(?:400|040|004)$/.test(c.comp) ? [0, Infinity] : [-Infinity, Infinity];
         default: return [-Infinity, Infinity];
     }
 }
@@ -600,9 +583,9 @@ function splineValues(tth, xs, ys) {
 
 /**
  * problem = {
- *   phases:   [{ key, method ('rietveld' | 'lebail' | 'wppf'), system, uniqueAxis, profileType, ops, poDir,
+ *   phases:   [{ key, method ('rietveld' | 'lebail' | 'wppf'), system, uniqueAxis, broadening, ops, poDir,
  *                atoms: [{ label, ff: { xray: {a,b,c}, neutron }, site: { free, basis, r0, stab, mult } }] }],
- *   datasets: [{ id, tth, y, w, lambda1, lambda2, ratio, polK, radiation, minFwhm,
+ *   datasets: [{ id, tth, y, w, lambda1, lambda2, ratio, polK, radiation, minFwhm, resolutionType (of INSTRUMENT_PROFILE_TYPES),
  *                bkgType ('cheb' | 'spline'), bkgN (Chebyshev terms), bkgX (spline anchor positions),
  *                phases (the keys of the phases in the dataset; absent: every phase) }],
  *   values:   [ { name: value } for each dataset ]
@@ -615,7 +598,7 @@ function Model(problem) {
     this.phases = problem.phases.map(function (p) {
         var cs = cosets(p.ops), method = METHODS.indexOf(p.method) >= 0 ? p.method : 'rietveld';
         return { def: p, method: method, reps: cs.reps, nCent: cs.nCentring, prefix: p.key + '.', cellNames: cellParams(p.system, p.uniqueAxis),
-                 profNames: usesSeparatedProfile(p) ? sampleProfileNames(p.system,p.uniqueAxis,p.broadening,p.ops) : (PROFILE_PARAMS[p.profileType] || PROFILE_PARAMS.simple_pvoigt).map(function (q) { return q[0]; }) };
+                 profNames: sampleProfileNames(p.system, p.uniqueAxis, p.broadening, p.ops) };
     });
     this.datasets = problem.datasets.map(function (d, di) {
         if (!(d.tth && d.tth.length >= 2)) throw new Error('a dataset has fewer than two points in its fitted range');
@@ -673,26 +656,20 @@ Model.prototype.refreshReflections = function(di,v) {
 
 Model.prototype.methodOf = function (P) { return this.lbAsWppf && P.method === 'lebail' ? 'wppf' : P.method; };
 
-/** Profile parameters of phase P in dataset D, as profile.js reads them. */
+/** Profile parameters of phase P in dataset D, as profile.js reads them: the instrument of the dataset and the sample broadening of the phase. */
 Model.prototype.profileParams = function (P, D, v) {
-    var o = { profileType: P.def.profileType || 'simple_pvoigt', system: P.def.system,
+    var o = { profileType: D.def.resolutionType, system: P.def.system, uniqueAxis: P.def.uniqueAxis, broadening: broadeningConfig(P.def.broadening),
+              cell: cellOf(P.def.system, P.def.uniqueAxis, function (c) { return v[P.prefix + c]; }),
               sampleDisp:v.disp || 0, sampleTransp:v.transp || 0, polK:D.def.polK, lambda: D.def.lambda1, lambda2: D.def.lambda2 || 0, ratio: D.def.ratio || 0, zeroShift: v.zero || 0,
               minFwhm: D.def.minFwhm > 0 ? D.def.minFwhm : (typeof getMinProfileFwhmDeg === 'function' ? getMinProfileFwhmDeg() : MIN_PROFILE_FWHM_DEG) };
     P.profNames.forEach(function (n) { o[n] = v[P.prefix + n]; });
-    if (usesSeparatedProfile(P.def)) {
-        var instrumentType=D.def.resolutionType;
-        instrumentProfileParams(instrumentType).forEach(function (p) { o[p[0]] = Number.isFinite(v['inst.' + p[0]]) ? v['inst.' + p[0]] : p[1]; });
-        o.profileType = instrumentType; o.separated = true;
-        o.broadening = broadeningConfig(P.def.broadening);
-        o.cell = cellOf(P.def.system, P.def.uniqueAxis, function (c) { return v[P.prefix + c]; });
-        o.uniqueAxis = P.def.uniqueAxis;
-        if(o.broadening.strain==='stephens')o.stephensBasis=gsasStephensBasis(P.def.ops);
-    }
+    instrumentProfileParams(o.profileType).forEach(function (p) { o[p[0]] = Number.isFinite(v['inst.' + p[0]]) ? v['inst.' + p[0]] : p[1]; });
+    if (o.broadening.strain === 'stephens') o.stephensBasis = gsasStephensBasis(P.def.ops);
     return o;
 };
 
 function profileParamsFor(def, dataset, values) {
-    return Model.prototype.profileParams({def:def,prefix:def.key+'.',profNames:usesSeparatedProfile(def) ? sampleProfileNames(def.system,def.uniqueAxis,def.broadening,def.ops) : (PROFILE_PARAMS[def.profileType] || PROFILE_PARAMS.simple_pvoigt).map(function(p){return p[0];})},{def:dataset},values);
+    return Model.prototype.profileParams({ def: def, prefix: def.key + '.', profNames: sampleProfileNames(def.system, def.uniqueAxis, def.broadening, def.ops) }, { def: dataset }, values);
 }
 
 /**
@@ -702,7 +679,6 @@ function profileParamsFor(def, dataset, values) {
 Model.prototype.geometry = function (P, D, v, pi) {
     var cell = cellOf(P.def.system, P.def.uniqueAxis, function (c) { return v[P.prefix + c]; });
     var f = cell && buildInvDsq(cell), list = D.refl[pi], lam = D.def.lambda1, out = new Array(list.length);
-    var shiftP = { profileType: 'simple_pvoigt', shft: v.disp || 0, trns: v.transp || 0 };
     for (var k = 0; k < list.length; k++) {
         var R = list[k], q = f ? invDsq(f, R.h, R.k, R.l) : NaN, s = Math.sqrt(q), sinT = lam * s / 2, tth = NaN;
         if (q > 0 && sinT < 1) {
@@ -711,7 +687,7 @@ Model.prototype.geometry = function (P, D, v, pi) {
         }
         var braggTth=tth;
         if(Number.isFinite(tth)){
-            tth += calculatePeakShift(tth, shiftP);
+            tth += calculatePeakShift(tth, v.disp || 0, v.transp || 0);
         }
         out[k] = { h_orig: R.h, k_orig: R.k, l_orig: R.l, h: R.h, k: R.k, l: R.l, d: 1 / s, s: s, tth: tth, braggTth:braggTth, intensity: 0, m: R.m };
     }
@@ -1381,51 +1357,24 @@ function gaussianVarianceMinimum(u, v, w, lo, hi) {
 }
 
 /**
- * Every Gaussian polynomial the model evaluates, with the fitted range of the
- * dataset it is used in: the dataset's instrument coefficients for a separated
- * (GSAS) profile, and a phase's own coefficients for a phase with its own
- * profile. ONE BUILDER, TWO USERS -- instrumentProfileWarnings() reports these
- * and refineSteps() refuses to step out of the region where they are
- * non-negative -- so the two cannot come to disagree about which coefficients
- * are checked.
- *
- * `gp` marks the simple pseudo-Voigt, whose GP/cos^2(theta) = GP + GP tan^2(theta)
- * is folded into U and W when the variance is evaluated.
+ * The Gaussian polynomials of the instrument, one for each dataset with a phase
+ * (two for a split profile), with the fitted range of the dataset. ONE BUILDER,
+ * TWO USERS -- instrumentProfileWarnings() reports these and refineSteps()
+ * refuses to step out of the region where they are non-negative -- so the two
+ * cannot come to disagree about which coefficients are checked.
  *
  * @param {Model} model
  * @param {number} [only] One dataset index, or omitted for all of them.
- * @returns {{d:number, prefix:string, names:string[], defaults:Array, gp:number, lo:number, hi:number,
- *            separated:boolean, label:string, shown:string}[]}
+ * @returns {{d:number, prefix:string, names:string[], defaults:Array, lo:number, hi:number, shown:string}[]}
  */
 function gaussianVarianceGuards(model, only) {
     var guards = [];
     model.datasets.forEach(function (D, d) {
-        if (!D.n || (only !== undefined && only !== d)) return;
+        if (!D.n || (only !== undefined && only !== d) || !model.phases.some(function (P, pi) { return D.has[pi]; })) return;
         var lo = Math.tan(Math.max(1e-6, Math.min(179.999999, D.def.tth[0])) * Math.PI / 360),
-            hi = Math.tan(Math.max(1e-6, Math.min(179.999999, D.def.tth[D.n - 1])) * Math.PI / 360), seen = {};
-        model.phases.forEach(function (P, pi) {
-            if (!D.has[pi]) return;
-            var separated = usesSeparatedProfile(P.def),
-                type = separated ? D.def.resolutionType : P.def.profileType;
-            // One instrument polynomial per dataset, however many separated phases share it.
-            if (separated && seen[type]) return;
-            if (separated) seen[type] = true;
-            var prefix = separated ? 'inst.' : P.prefix,
-                defaults = separated ? instrumentProfileParams(type) : (PROFILE_PARAMS[type] || PROFILE_PARAMS.simple_pvoigt),
-                // The coefficient NAMES follow the owner, not the shape: a separated profile is the instrument's
-                // U, V, W whatever its type (profileParams writes inst.U ... from instrumentProfileParams), while a
-                // phase with its own profile names the simple pseudo-Voigt GU, GV, GW and the TCH U, V, W. Reading
-                // inst.GU here found nothing and silently reported a variance of zero for every separated
-                // 'gsas_cw' phase -- the one case the diagnostic exists for.
-                gp = !separated && type === 'simple_pvoigt' ? 1 : 0,
-                sets = type === 'split_pvoigt' ? [separated ? ['U_L', 'V_L', 'W_L'] : ['GU_L', 'GV_L', 'GW_L'],
-                                                  separated ? ['U_R', 'V_R', 'W_R'] : ['GU_R', 'GV_R', 'GW_R']]
-                     : (separated || type === 'tch_aniso') ? [['U', 'V', 'W']] : [['GU', 'GV', 'GW']];
-            sets.forEach(function (names) {
-                guards.push({ d: d, prefix: prefix, names: names, defaults: defaults, gp: gp, lo: lo, hi: hi,
-                              separated: separated, label: separated ? 'Instrument' : 'Phase ' + P.def.key,
-                              shown: separated ? names.join(', ') : names.map(function (n) { return prefix + n; }).join(', ') });
-            });
+            hi = Math.tan(Math.max(1e-6, Math.min(179.999999, D.def.tth[D.n - 1])) * Math.PI / 360), type = D.def.resolutionType;
+        (type === 'split_pvoigt' ? [['U_L', 'V_L', 'W_L'], ['U_R', 'V_R', 'W_R']] : [['U', 'V', 'W']]).forEach(function (names) {
+            guards.push({ d: d, prefix: 'inst.', names: names, defaults: instrumentProfileParams(type), lo: lo, hi: hi, shown: names.join(', ') });
         });
     });
     return guards;
@@ -1435,7 +1384,7 @@ function gaussianVarianceGuards(model, only) {
 function profileVarianceGuards(model, only) {
     var out=gaussianVarianceGuards(model,only);
     model.datasets.forEach(function(D,d){if(only!==undefined && only!==d)return;
-        model.phases.forEach(function(P,pi){if(!D.has[pi] || !usesSeparatedProfile(P.def) || broadeningConfig(P.def.broadening).strain!=='stephens')return;
+        model.phases.forEach(function(P,pi){if(!D.has[pi] || broadeningConfig(P.def.broadening).strain!=='stephens')return;
             var basis=gsasStephensBasis(P.def.ops),names=sampleProfileNames(P.def.system,P.def.uniqueAxis,P.def.broadening,P.def.ops).filter(function(n){return /^S[0-9]/.test(n);});
             var guard={kind:'stephens',d:d,prefix:P.prefix,names:names,shown:names.map(function(n){return P.prefix+n;}).join(', '),model:model,D:D,pi:pi,directions:[],seen:new Set(),template:{system:P.def.system,uniqueAxis:P.def.uniqueAxis,stephensBasis:basis}};
             guard.add=function(h){var key=h.join(',');if(this.seen.has(key) || !h.some(function(x){return x!==0;}))return;this.seen.add(key);
@@ -1462,9 +1411,7 @@ function guardVarianceMinimum(vals, guard) {
         var d = (guard.defaults || []).find(function (p) { return p[0] === name; });
         return d ? d[1] : 0;
     };
-    var gp = guard.gp ? coefficient('GP') : 0;
-    return gaussianVarianceMinimum(coefficient(guard.names[0]) + gp, coefficient(guard.names[1]),
-                                   coefficient(guard.names[2]) + gp, guard.lo, guard.hi);
+    return gaussianVarianceMinimum(coefficient(guard.names[0]), coefficient(guard.names[1]), coefficient(guard.names[2]), guard.lo, guard.hi);
 }
 
 /**
@@ -1484,32 +1431,21 @@ function varianceViolation(vals, guards) {
 }
 
 /**
- * Validate every Gaussian polynomial the model uses over the fitted angular
+ * Validate the Gaussian polynomials of the instrument over the fitted angular
  * range, including an interior minimum. Negative V is allowed; it is the
- * combined variance that must be non-negative. This is what remains of the
- * check that once only reported: since 2.42.15 the refinement steps cannot
- * leave the valid region either (see the guard in refineSteps), so these
- * warnings appear when the fit started outside it or when the coefficients sit
- * exactly on the boundary.
- *
- * TWO OWNERS, ONE CHECK. A separated (GSAS) phase reads the DATASET's
- * coefficients ('inst.U' ...); a phase with its own profile reads its own
- * ('p1.U' ...). Until 2.42.14 only the first was checked, so a TCH phase could
- * leave its own polynomial with a variance of -300 cdeg^2 at the high-angle end
- * and nothing said so: the width floor turns that into a zero Gaussian
- * component, the pattern hardly changes there, and the coefficients look
- * refined while having no effect.
+ * combined variance that must be non-negative. The refinement steps cannot
+ * leave the valid region (see the guard in refineSteps), so these warnings
+ * appear when the fit started outside it or when the coefficients sit exactly
+ * on the boundary.
  */
 function instrumentProfileWarnings(model, di, v) {
     var out = [];
     gaussianVarianceGuards(model, di).forEach(function (guard) {
         var worst = guardVarianceMinimum(v, guard);
         if (!(worst.value < -1e-9)) return;
-        out.push(guard.label + ' Gaussian variance (' + guard.shown + ') is negative: minimum ' + worst.value.toPrecision(5) +
+        out.push('Instrument Gaussian variance (' + guard.shown + ') is negative: minimum ' + worst.value.toPrecision(5) +
             ' cdeg^2 at 2theta ' + (2 * Math.atan(worst.t) * 180 / Math.PI).toFixed(2) + ' deg. Sample broadening or the width floor can hide this invalid ' +
-            (guard.separated ? 'instrument' : 'phase') + ' profile and make its coefficients poorly determined. ' +
-            (guard.separated ? 'Check the resolution calibration; negative V alone is allowed.'
-                             : 'Fit a Gaussian polynomial that is non-negative over this range; negative V alone is allowed.'));
+            'instrument profile and make its coefficients poorly determined. Check the resolution calibration; negative V alone is allowed.');
     });
     return out;
 }
@@ -1845,7 +1781,7 @@ function* refineSteps(problem, opts) {
         // Seed both free components together; fixed values and evaluate-only
         // jobs are untouched, and the numerical start is recorded in diagnostics.
         if(!only)model.datasets.forEach(function(D,d){model.phases.forEach(function(P,pi){
-            if(!D.has[pi] || !usesSeparatedProfile(P.def) || broadeningConfig(P.def.broadening).strain!=='uniaxial')return;
+            if(!D.has[pi] || broadeningConfig(P.def.broadening).strain!=='uniaxial')return;
             var current=apply(x)[d],names=[P.prefix+'strain',P.prefix+'strainAxial'];if(!names.every(function(n){return current[n]===0;}))return;
             var slots=names.map(function(n){return vars.findIndex(function(v,j){return v.name===n && info[j].ds.indexOf(d)>=0;});});
             if(slots.every(function(j){return j>=0 && info[j].hi>0;})){
@@ -1873,7 +1809,7 @@ function* refineSteps(problem, opts) {
         function profileViolation(vals){model.datasets.forEach(function(D,d){model.refreshReflections(d,vals[d]);});return varianceViolation(vals,varianceGuards);}
         function guardGradient(guard,minimum){
             var weights=guard.kind==='stephens'?minimum.coeff:[minimum.t*minimum.t,minimum.t,1],terms=new Float64Array(nv);
-            var named=guard.names.map(function(n,i){return [guard.prefix+n,weights[i]];});if(guard.gp)named.push([guard.prefix+'GP',minimum.t*minimum.t+1]);
+            var named=guard.names.map(function(n,i){return [guard.prefix+n,weights[i]];});
             named.forEach(function(pair){var link=constraints && constraints.links.find(function(l){return l.d===guard.d && l.name===pair[0];});
                 if(link)link.terms.forEach(function(t){terms[t[0]]+=pair[1]*t[1];});
                 else vars.forEach(function(v,j){if(v.name===pair[0] && info[j].ds.indexOf(guard.d)>=0)terms[j]+=pair[1];});
@@ -2066,7 +2002,7 @@ function* refineSteps(problem, opts) {
                     if(alpha<1)for(a=0;a<nv;a++){xn[a]=x[a]+Math.max(0,alpha)*step[a];step[a]=xn[a]-x[a];}
                 }
                 // WHERE THE PROFILE STOPS EXISTING. The Gaussian variance is U tan^2(theta) + V tan(theta) + W
-                // (with GP folded in as GP + GP tan^2). A negative value is not a narrow peak: it is the width
+                // of the instrument. A negative value is not a narrow peak: it is the width
                 // floor pretending there is no Gaussian component there at all, and the fit has no gradient in
                 // that direction to tell it apart. A step that would cross the boundary from a point inside it
                 // is cut back to the boundary instead of being rejected, so the refinement can still run along it.
@@ -2477,7 +2413,7 @@ function evaluate(problem, di) {
 root.RVCore = {
     VERSION: VERSION, METHODS: METHODS, METHOD_LABELS: METHOD_LABELS, expandOps: expandOps, cosets: cosets, laueRotations: laueRotations, isAllowed: isAllowed,
     cellParams: cellParams, cellOf: cellOf, generateReflections: generateReflections, reflectionDmin:reflectionDmin, siteSymmetry: siteSymmetry,
-    sitePosition: sitePosition, formFactor: formFactor, profileParamsFor: profileParamsFor, INSTRUMENT_PROFILE: INSTRUMENT_PROFILE, INSTRUMENT_PROFILE_TYPES:INSTRUMENT_PROFILE_TYPES, ALL_INSTRUMENT_PROFILE: ALL_INSTRUMENT_PROFILE, instrumentProfileParams: instrumentProfileParams, usesSeparatedProfile: usesSeparatedProfile, SAMPLE_PROFILE: SAMPLE_PROFILE, broadeningConfig: broadeningConfig, sampleProfileNames: sampleProfileNames, PROFILE_PARAMS: PROFILE_PARAMS, PROFILE_LABELS: PROFILE_LABELS,
+    sitePosition: sitePosition, formFactor: formFactor, profileParamsFor: profileParamsFor, INSTRUMENT_PROFILE: INSTRUMENT_PROFILE, INSTRUMENT_PROFILE_TYPES:INSTRUMENT_PROFILE_TYPES, ALL_INSTRUMENT_PROFILE: ALL_INSTRUMENT_PROFILE, instrumentProfileParams: instrumentProfileParams, SAMPLE_PROFILE: SAMPLE_PROFILE, broadeningConfig: broadeningConfig, sampleProfileNames: sampleProfileNames, PROFILE_LABELS: PROFILE_LABELS,
     classify: classify, defaultLimits: defaultLimits, methodAllows: methodAllows, Model: Model, refine: refine, refineAsync:refineAsync, evaluate: evaluate,
     datasetStats: datasetStats, solveSPD: solveSPD, invSPD: invSPD, normalDependence:normalDependence, profileVarianceGuards:profileVarianceGuards, guardVarianceMinimum:guardVarianceMinimum, varianceViolation:varianceViolation, fracText: fracText, fitChebyshevPoints:fitChebyshevPoints, chebyshevValues:chebyshevValues, splineValues: splineValues, MAX_PRECISION_REFLECTIONS:MAX_PRECISION_REFLECTIONS,
     reflectionKey:reflectionKey, reindexIntensities:reindexIntensities, selectedInverse: selectedInverse

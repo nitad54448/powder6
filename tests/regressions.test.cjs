@@ -118,7 +118,7 @@ test('GSAS imports every bank and keeps STD counter-dependent uncertainties', as
 
 test('GSAS-II export states crystallite sizes in micrometres, as stored', () => {
   const a=app();a.S.calculation='wppf';
-  a.state.addPhase(a.state.makePhase({name:'Si',sg:a.state.resolveSG(227),cell:{a:5.4311},profileType:'gsas_cw'}));
+  a.state.addPhase(a.state.makePhase({name:'Si',sg:a.state.resolveSG(227),cell:{a:5.4311}}));
   const ds=a.state.makeDataset({name:'sample',tth:[15,25,35,45],y:[10,15,20,25],inst:{bkgN:1,lambda2:0,ratio:0}});
   a.S.datasets.push(ds);a.state.selectIds([ds.id]);ds.p['p1.size']=0.25;
   assert.equal(a.state.toDisplay('p1.size',0.25),250,'the panel shows nanometres');
@@ -269,48 +269,47 @@ test('instrument diagnostics test the full Gaussian variance rather than the sig
   Object.assign(job.values[0],{'inst.U':1,'inst.V':-2,'inst.W':.9});
   assert.match(a.core.refine(job,{evaluateOnly:true}).fitWarnings[0][0],/90\.00 deg/);
 });
-test('a phase-owned TCH Gaussian polynomial is checked over the fitted range', () => {
+test('the instrument Gaussian polynomial of a real pattern is checked over its fitted range', () => {
   const a=app();a.S.calculation='rietveld';
-  a.state.addPhase(a.state.makePhase({name:'Si',sg:a.state.resolveSG(227),cell:{a:5.4311},profileType:'tch_aniso',separatedProfile:false,
+  a.state.addPhase(a.state.makePhase({name:'Si',sg:a.state.resolveSG(227),cell:{a:5.4311},
     atoms:[{label:'Si1',type:'Si',x:0,y:0,z:0,B:.6,occ:1}]}));
   const ds=a.state.makeDataset({name:'lab',tth:Array.from({length:1401},(_,i)=>10+i*.1),y:Array(1401).fill(100),inst:{bkgN:1,lambda2:0,ratio:0}});
   a.S.datasets.push(ds);a.state.selectIds([ds.id]);
-  Object.assign(ds.p,{'p1.scale':2e-5,'p1.U':2,'p1.V':-2,'p1.W':5,'p1.X':1,'p1.Y':0,'p1.SL':0,'p1.HL':0,bkg0:40,bkg1:0});
+  Object.assign(ds.p,{'p1.scale':2e-5,bkg0:40});
   ds.y=a.core.evaluate(a.state.problemFor([ds]),0).ycalc;
   const job=a.state.jobFor(ds);job.vars=[];
-  assert.deepEqual(plain(a.core.refine(job,{evaluateOnly:true}).fitWarnings),[[]],'the shipped start values are valid');
-  // The start values shipped before 2.42.14: min -12.854 cdeg^2 at 104.8 deg 2theta.
-  Object.assign(job.values[0],{'p1.U':17.4,'p1.V':-45.2,'p1.W':16.5});
+  assert.deepEqual(plain(a.core.refine(job,{evaluateOnly:true}).fitWarnings),[[]],'the start values are valid');
+  // min -12.854 cdeg^2 at 104.8 deg 2theta
+  Object.assign(job.values[0],{'inst.U':17.4,'inst.V':-45.2,'inst.W':16.5});
   const bad=a.core.refine(job,{evaluateOnly:true});
   assert.equal(bad.ok,true,bad.msg);
-  assert.match(bad.fitWarnings[0][0],/Phase p1 Gaussian variance \(p1\.U, p1\.V, p1\.W\) is negative/);
+  assert.match(bad.fitWarnings[0][0],/Instrument Gaussian variance \(U, V, W\) is negative/);
   assert.match(bad.fitWarnings[0][0],/-12\.85[0-9]* cdeg\^2 at 2theta 104\.8/);
-  assert.match(bad.fitWarnings[0][0],/phase profile/);
-  assert.doesNotMatch(bad.fitWarnings[0][0],/inst\./,'the phase reads its own coefficients');
-  assert.equal(bad.values[0]['p1.U'],17.4,'the diagnostic does not reset anything');
+  assert.equal(bad.fitWarnings[0].filter(s=>/Gaussian variance/.test(s)).length,1,'one message for the dataset');
+  assert.equal(bad.values[0]['inst.U'],17.4,'the diagnostic does not reset anything');
 });
 test('a refinement cannot step out of the region where the Gaussian variance is non-negative', () => {
-  // The data come from the profile that shipped before 2.42.14, whose variance is negative from
+  // The data come from a profile whose variance is negative from
   // 47.4 to 130.3 deg 2theta; the fit starts from a profile that exists. Unconstrained, the fit
   // would walk onto that invalid profile (it is the truth), so the guard has to hold it back.
   const build = () => {
     const a = app(); a.S.calculation = 'rietveld'; a.S.settings.algorithm = 'lm';
-    a.state.addPhase(a.state.makePhase({ name: 'Si', sg: a.state.resolveSG(227), cell: { a: 5.4311 }, profileType: 'tch_aniso', separatedProfile: false,
+    a.state.addPhase(a.state.makePhase({ name: 'Si', sg: a.state.resolveSG(227), cell: { a: 5.4311 },
       atoms: [{ label: 'Si1', type: 'Si', x: 0, y: 0, z: 0, B: .6, occ: 1 }] }));
     const n = 4001, ds = a.state.makeDataset({ name: 'lab', tth: Array.from({ length: n }, (_, i) => 10 + i * .03), y: Array(n).fill(100), inst: { bkgN: 3, lambda2: 0, ratio: 0 } });
     a.S.datasets.push(ds); a.state.selectIds([ds.id]);
-    const base = { 'p1.scale': 2e-5, 'p1.Y': 0, 'p1.SL': 0, 'p1.HL': 0, bkg0: 40, bkg1: 0, bkg2: 0 };
-    Object.assign(ds.p, base, { 'p1.U': 17.4, 'p1.V': -45.2, 'p1.W': 16.5, 'p1.X': 3 });
+    const base = { 'p1.scale': 2e-5, 'p1.size': 10, bkg0: 40, bkg1: 0, bkg2: 0 };
+    Object.assign(ds.p, base, { 'inst.U': 17.4, 'inst.V': -45.2, 'inst.W': 16.5, 'inst.X': 3 });
     ds.y = Array.from(a.core.evaluate(a.state.problemFor([ds]), 0).ycalc, v => Math.max(0, Math.round(v / 2) * 2));
-    Object.assign(ds.p, base, { 'p1.U': 2, 'p1.V': -2, 'p1.W': 5, 'p1.X': 1 });
+    Object.assign(ds.p, base, { 'inst.U': 2, 'inst.V': -2, 'inst.W': 5, 'inst.X': 1 });
     Object.keys(ds.fit).forEach(k => { ds.fit[k] = false; });
-    ['p1.U', 'p1.V', 'p1.W', 'p1.X'].forEach(k => { ds.fit[k] = true; });
+    ['inst.U', 'inst.V', 'inst.W', 'inst.X'].forEach(k => { ds.fit[k] = true; });
     return { a, ds, n };
   };
   const minVariance = (v, n) => {
     const lo = Math.tan(10 * Math.PI / 360), hi = Math.tan((10 + (n - 1) * .03) * Math.PI / 360), c = [lo, hi];
-    if (v['p1.U'] > 0) { const t = -v['p1.V'] / (2 * v['p1.U']); if (t > lo && t < hi) c.push(t); }
-    return Math.min(...c.map(t => v['p1.U'] * t * t + v['p1.V'] * t + v['p1.W']));
+    if (v['inst.U'] > 0) { const t = -v['inst.V'] / (2 * v['inst.U']); if (t > lo && t < hi) c.push(t); }
+    return Math.min(...c.map(t => v['inst.U'] * t * t + v['inst.V'] * t + v['inst.W']));
   };
   for (const pt of [false, true]) {
     const { a, ds, n } = build(), job = a.state.jobFor(ds);
@@ -322,7 +321,7 @@ test('a refinement cannot step out of the region where the Gaussian variance is 
     if (!pt) {
       assert.ok(worst < 1e-3, 'the guard did not bind: ' + worst);
       const warnings = result.fitWarnings[0].join('\n');
-      assert.match(warnings, /held at the variance limit: the Gaussian variance of p1\.U, p1\.V, p1\.W/);
+      assert.match(warnings, /held at the variance limit: the Gaussian variance of U, V, W/);
       assert.match(warnings, /at the floor of the smallest resolvable Gaussian width/);
     }
   }
@@ -330,40 +329,23 @@ test('a refinement cannot step out of the region where the Gaussian variance is 
 
 
 
-test('the shipped peak-shape start values have a non-negative Gaussian variance', () => {
-  // Minimum of U tan^2 + V tan + W over the whole range; GP/cos^2 = GP + GP tan^2
-  // makes the simple pseudo-Voigt the same quadratic. U + GP <= 0 has no floor.
-  const least=(u,v,w,gp=0)=>{const a=u+gp,c=w+gp;if(!(a>0))return -Infinity;const t=Math.max(0,-v/(2*a));return (a*t+v)*t+c;};
-  const a=app(),P=a.core.PROFILE_PARAMS,files={};
-  for(const f of ['Voigt_default.json','TCH_default.json','Split_default.json'])files[f]=JSON.parse(read(f)).parameters;
-  const num=(p,n)=>Number(p['param-'+n.toLowerCase()]);
-  const cases=[['PROFILE_PARAMS.simple_pvoigt',P.simple_pvoigt,['GU','GV','GW','GP']],
-    ['PROFILE_PARAMS.tch_aniso',P.tch_aniso,['U','V','W']],
-    ['PROFILE_PARAMS.split_pvoigt left',P.split_pvoigt,['GU_L','GV_L','GW_L']],
-    ['PROFILE_PARAMS.split_pvoigt right',P.split_pvoigt,['GU_R','GV_R','GW_R']],
-    ['Voigt_default.json',files['Voigt_default.json'],['GU','GV','GW','GP']],
-    ['TCH_default.json',files['TCH_default.json'],['U','V','W']],
-    ['Split_default.json left',files['Split_default.json'],['GU_L','GV_L','GW_L']],
-    ['Split_default.json right',files['Split_default.json'],['GU_R','GV_R','GW_R']]];
-  for(const [label,source,names] of cases){
-    const value=n=>Array.isArray(source[0])?Number(source.find(q=>q[0]===n)[1]):num(source,n);
-    const worst=least(value(names[0]),value(names[1]),value(names[2]),names.length===4?value(names[3]):0);
-    assert.ok(worst>=0,label+': Gaussian variance reaches '+worst+' cdeg^2');
+test('the start values of every instrument profile have a non-negative Gaussian variance', () => {
+  // Minimum of U tan^2 + V tan + W over the whole range; U <= 0 has no floor.
+  const least=(u,v,w)=>{if(!(u>0))return -Infinity;const t=Math.max(0,-v/(2*u));return (u*t+v)*t+w;},a=app();
+  assert.ok(least(17.4,-45.2,16.5)<-12.8,'the check itself');
+  for(const type of a.core.INSTRUMENT_PROFILE_TYPES){
+    const start=Object.fromEntries(a.core.instrumentProfileParams(type));
+    for(const side of type==='split_pvoigt'?['_L','_R']:['']){
+      const worst=least(start['U'+side],start['V'+side],start['W'+side]);
+      assert.ok(worst>=0,type+side+': Gaussian variance reaches '+worst+' cdeg^2');
+    }
   }
-  // The TCH preset this replaces, and the reason the test exists.
-  assert.ok(least(17.4,-45.2,16.5)<-12.8);
-  const built=n=>Number(P.tch_aniso.find(q=>q[0]===n)[1]);
-  assert.equal(num(files['TCH_default.json'],'X'),built('X'),'the preset and the built-in start values agree');
-  assert.equal(num(files['TCH_default.json'],'Y'),built('Y'));
-  assert.equal(num(files['TCH_default.json'],'U'),built('U'));
 });
 
 
 
 test('the variance diagnostic reads the instrument coefficients of every resolution type', () => {
-  // A separated profile is the instrument's U, V, W whatever its type: profileParams writes inst.U ... from
-  // instrumentProfileParams. Reading inst.GU there found nothing and reported a variance of zero for every
-  // Thompson-Cox-Hastings dataset -- which a browser fixture caught, not this suite.
+  // the widths are the instrument's U, V, W whatever its type, and a split profile has them for each flank
   for (const type of ['tch_aniso', 'simple_pvoigt', 'split_pvoigt']) {
     const a = model(); a.ds.inst.resolutionType = type;
     const job = a.state.problemFor([a.ds]); job.vars = [];
@@ -584,7 +566,7 @@ test('a parameter that follows another one takes its value, and the results of t
 });
 test('GSAS-II gets the widths of a split and of a simple pseudo-Voigt of the instrument, and a note of what is lost', () => {
   const a=model(),G=a.context.RV.gsas2,p=a.ds.p,file=()=>{const b=G.build([a.ds]);return {ins:b.files.find(f=>/instprm$/.test(f.name)).data,readme:b.files.find(f=>/README/i.test(f.name)).data};},val=(t,n)=>Number(new RegExp('^'+n+':(.*)$','m').exec(t)[1]);
-  a.ds.inst.resolutionType='split_pvoigt';for(const ph of a.S.phases)ph.profileType='gsas_cw';Object.assign(p,{'inst.U_L':2,'inst.U_R':4,'inst.V_L':-1,'inst.V_R':-3,'inst.W_L':5,'inst.W_R':9,'inst.X_L':1,'inst.X_R':2,'inst.U':77,'inst.X':88});
+  a.ds.inst.resolutionType='split_pvoigt';Object.assign(p,{'inst.U_L':2,'inst.U_R':4,'inst.V_L':-1,'inst.V_R':-3,'inst.W_L':5,'inst.W_R':9,'inst.X_L':1,'inst.X_R':2,'inst.U':77,'inst.X':88});
   let f=file();assert.deepEqual(['U','V','W','X'].map(n=>val(f.ins,n)),[3,-2,7,1.5]);assert.match(f.readme,/left and right widths are averaged/);
   a.ds.inst.resolutionType='simple_pvoigt';f=file();assert.deepEqual([val(f.ins,'U'),val(f.ins,'X')],[77,88]);assert.match(f.readme,/eta of the instrument is not carried/);
   a.ds.inst.resolutionType='tch_aniso';f=file();assert.equal(val(f.ins,'U'),77);assert.doesNotMatch(f.readme,/averaged|not carried/);
@@ -1090,11 +1072,11 @@ test('GPU PT hands its checked best candidate to LM with combined progress and m
 
 test('WebGPU PT compiles all profile types and joint intensity methods from their real model definitions', async () => {
   for (const method of ['rietveld', 'lebail', 'wppf']) {
-    for (const profileType of ['simple_pvoigt', 'split_pvoigt', 'tch_aniso', 'gsas_cw']) {
+    for (const resolutionType of ['simple_pvoigt', 'split_pvoigt', 'tch_aniso']) {
       const a = app(); a.S.calculation = method;
-      a.state.addPhase(a.state.makePhase({ name: 'C', sg: a.state.resolveSG(1), cell: { a: 3, b: 3.4, c: 3.7, alpha: 87, beta: 94, gamma: 102 }, profileType,
+      a.state.addPhase(a.state.makePhase({ name: 'C', sg: a.state.resolveSG(1), cell: { a: 3, b: 3.4, c: 3.7, alpha: 87, beta: 94, gamma: 102 },
         atoms: [{ label: 'C1', type: 'C', x: .13, y: .21, z: .32, B: .5, occ: 1 }] }));
-      const ds = a.state.makeDataset({ name: 'sample', tth: [15, 25, 35, 45], y: [10, 15, 20, 25], inst: { bkgN: 1, lambda2: 1.544, ratio: .5 } });
+      const ds = a.state.makeDataset({ name: 'sample', tth: [15, 25, 35, 45], y: [10, 15, 20, 25], inst: { bkgN: 1, lambda2: 1.544, ratio: .5, resolutionType } });
       a.S.datasets.push(ds); a.state.selectIds([ds.id]); ds.fit.bkg0 = true;
       const job = a.state.jobFor(ds); job.algorithm = 'pt'; job.pt = { chains: 2, sweeps: 10, maxTemp: 5, seed: 19 }; job.maxIter = 1;
       vm.runInContext(read('js/pt_gpu.js'), a.context);
@@ -1107,7 +1089,7 @@ test('WebGPU PT compiles all profile types and joint intensity methods from thei
         assert.equal(plan.datasets[0].m > 0, method !== 'rietveld');
         return { x: ctx.x, pt: { backend: 'webgpu', sweeps: 10 } };
       } });
-      assert.equal(compiled, true, method + ' ' + profileType); assert.equal(result.ok, true, result.msg);
+      assert.equal(compiled, true, method + ' ' + resolutionType); assert.equal(result.ok, true, result.msg);
     }
   }
 });
@@ -1250,14 +1232,12 @@ test('moving anchors preserves point identity across sorting and retains separat
 
 test('Sample and Resolution group controls change only their eligible selected parameters', () => {
   const a = model();
-  a.S.phases[1].profileType = 'simple_pvoigt'; a.S.phases[1].separatedProfile = false;
-  a.S.phases[0].profileType = 'gsas_cw'; a.state.phaseChanged(a.S.phases[0]);
   const other = a.state.makeDataset({ name: 'untouched', tth: [10,20], y: [50,50] }); a.S.datasets.push(other);
   const before = plain(other.fit);
   Object.keys(a.ds.fit).forEach(n => { a.ds.fit[n] = false; });
   a.context.RV.cmd.setFitGroup('profile', true);
   assert.equal(a.ds.fit['p1.size'], true); assert.equal(a.ds.fit['p1.sizeMix'], true);
-  assert.equal(a.ds.fit['p2.GU'], true); assert.equal(a.ds.fit['inst.U'], false);
+  assert.equal(a.ds.fit['p2.size'], true); assert.equal(a.ds.fit['inst.U'], false);
   assert.equal(a.ds.fit.bkg0, false);
   a.context.RV.cmd.setFitGroup('resolution', true);
   assert.equal(a.ds.fit['inst.U'], true); assert.equal(a.ds.fit['inst.SL'], true);
@@ -1485,10 +1465,10 @@ test('shared-start choices exclude local, apart, held and constraint-dependent v
 test('a dataset resolution profile is independent of phases reused by other datasets', () => {
   const a=model(),other=a.state.makeDataset({name:'second',tth:a.ds.tth,y:a.ds.y});a.S.datasets.push(other);
   a.ds.inst.resolutionType='simple_pvoigt';other.inst.resolutionType='split_pvoigt';
-  const p=a.S.phases[0],definition=a.state.phaseDefs()[0];
+  const definition=a.state.phaseDefs()[0];
   const first=a.core.profileParamsFor(definition,{lambda1:a.ds.inst.lambda1,resolutionType:a.ds.inst.resolutionType},a.ds.p);
   const second=a.core.profileParamsFor(definition,{lambda1:other.inst.lambda1,resolutionType:other.inst.resolutionType},other.p);
-  assert.equal(first.profileType,'simple_pvoigt');assert.equal(second.profileType,'split_pvoigt');assert.equal(p.profileType,'gsas_cw');
+  assert.equal(first.profileType,'simple_pvoigt');assert.equal(second.profileType,'split_pvoigt');
   assert.ok(a.state.instrumentParamsFor(a.ds).some(p=>p[0]==='eta'));
   assert.equal(a.state.instrumentParamsFor(a.ds).some(p=>p[0]==='U_L'),false);
 });
@@ -1496,7 +1476,7 @@ test('a dataset resolution profile is independent of phases reused by other data
 test('all instrument profile families retain independent sample size and strain', () => {
   const a=model(),ph=a.S.phases[0],angles=Array.from({length:3501},(_,i)=>10+i*.02);
   a.ds=a.state.makeDataset({name:'resolved peaks',tth:angles,y:Array(angles.length).fill(1),inst:a.ds.inst,p:a.ds.p,fit:a.ds.fit,phases:[ph.key]});a.S.datasets=[a.ds];a.state.selectIds([a.ds.id]);
-  assert.equal(a.ds.inst.resolutionType,'tch_aniso');assert.equal(a.core.usesSeparatedProfile(ph),true);
+  assert.equal(a.ds.inst.resolutionType,'tch_aniso');
   const instrument=JSON.stringify(Object.fromEntries(Object.entries(a.ds.p).filter(([k])=>k.startsWith('inst.'))));
   for(const type of a.core.INSTRUMENT_PROFILE_TYPES){
     a.ds.inst.resolutionType=type;a.ds.p[ph.key+'.size']=1;a.ds.p[ph.key+'.strain']=0;
@@ -1507,10 +1487,8 @@ test('all instrument profile families retain independent sample size and strain'
     assert.ok(differs(small),type+': crystallite size does not change the calculated pattern');
     assert.ok(differs(strained),type+': microstrain does not change the calculated pattern');
     assert.equal(JSON.stringify(Object.fromEntries(Object.entries(a.ds.p).filter(([k])=>k.startsWith('inst.')))),instrument);
-    assert.equal(ph.profileType,'gsas_cw');
   }
   const next=a.state.makePhase({name:'new phase',sg:a.state.resolveSG(221),cell:{a:5}});
-  assert.equal(next.profileType,'gsas_cw');assert.equal(a.core.usesSeparatedProfile(next),true);
   assert.ok(Number.isFinite(next.v[next.key+'.size']) && Number.isFinite(next.v[next.key+'.strain']));
 });
 
@@ -1569,22 +1547,33 @@ test('result inspection preserves the selected phase and restores working state 
 });
 
 
-test('projects replace acquisition, method settings and defaults without inheriting the previous session', async () => {
+test('projects replace acquisition and method settings without inheriting the previous session', async () => {
   const a=model();a.state.setInstrument([a.ds],{lambda1:.71073,lambda2:0,ratio:0,radiation:'neutron',pol:'none',tthMin:20,tthMax:60});
-  a.state.store('fitmode','global');a.S.phaseSel='p2';a.S.presetDefaults={simple_pvoigt:{GW:.2}};
+  a.state.store('fitmode','global');a.S.phaseSel='p2';
   const saved=await a.context.RV.project.pack();
   a.state.setInstrument([a.ds],{lambda1:1.788965,lambda2:1.79285,ratio:.5});
-  a.state.store('fitmode','single');a.S.presetDefaults={stale:{GW:99}};a.S.nextId=800;
+  a.state.store('fitmode','single');a.S.nextId=800;
   a.state.commitProject(a.state.prepareProject(await a.context.RV.project.unpack(saved)));
   const d=a.S.datasets[0];assert.equal(d.inst.lambda1,.71073);assert.equal(d.inst.lambda2,0);assert.equal(d.inst.ratio,0);assert.equal(d.inst.radiation,'neutron');
-  assert.equal(a.state.problemFor([d]).datasets[0].lambda1,.71073);assert.equal(a.state.load('fitmode'),'global');assert.equal(a.S.phaseSel,'p2');assert.deepEqual(plain(a.S.presetDefaults),{simple_pvoigt:{GW:.2}});
-  const bare=JSON.parse(a.state.projectJSON([]));bare.fitmode='single';bare.presetDefaults={};
-  a.state.commitProject(a.state.prepareProject(bare));assert.equal(a.state.load('fitmode'),'single');assert.deepEqual(plain(a.S.presetDefaults),{});
-  // The bundled preset files only fill in what is missing: a value that is already there stays, whatever arrives later.
-  a.state.setPresetDefault('simple_pvoigt',{GW:.2});
-  a.state.setPresetDefault('simple_pvoigt',{GW:.9},true);assert.equal(a.S.presetDefaults.simple_pvoigt.GW,.2);
-  a.state.setPresetDefault('tch_aniso',{W:4},true);assert.equal(a.S.presetDefaults.tch_aniso.W,4);
-  a.state.setPresetDefault('simple_pvoigt',{GW:.5});assert.equal(a.S.presetDefaults.simple_pvoigt.GW,.5,'a loaded preset still replaces one');
+  assert.equal(a.state.problemFor([d]).datasets[0].lambda1,.71073);assert.equal(a.state.load('fitmode'),'global');assert.equal(a.S.phaseSel,'p2');
+  const bare=JSON.parse(a.state.projectJSON([]));bare.fitmode='single';
+  a.state.commitProject(a.state.prepareProject(bare));assert.equal(a.state.load('fitmode'),'single');
+});
+
+test('a JSON file that is no instrument calibration is refused with its format, and is not read as a pattern', async () => {
+  const a=model(),said=[],before=a.state.projectJSON([]).replace(/"saved":"[^"]*"/,'');a.context.RV.ui.toast=m=>said.push(m);
+  await a.context.RV.cmd.readFiles([file('shape.json',JSON.stringify({format:'powder6-profile',version:2,profileType:'tch_aniso',parameters:{'param-u':'2'}})),file('cut.json','{ "format": "powder6-instrument-res')]);
+  assert.equal(said.length,2,said.join(' | '));
+  assert.equal(said[0],'shape.json: Expected a Powder 6 instrument calibration (powder6-instrument-resolution), not format "powder6-profile".');
+  assert.match(said[1],/^cut\.json: /);assert.doesNotMatch(said[1],/2-column/);
+  assert.equal(a.state.projectJSON([]).replace(/"saved":"[^"]*"/,''),before,'nothing changed');
+});
+
+test('a phase holds the models of its size and strain, and its profile type is that of the dataset', () => {
+  const a=model(),doc=JSON.parse(a.state.projectJSON([]));
+  assert.deepEqual(Object.keys(doc.phases[0]).filter(k=>/profile/i.test(k)),[]);assert.deepEqual(plain(doc.phases[0].broadening),plain(a.core.broadeningConfig(null)));
+  a.ds.inst.resolutionType='split_pvoigt';const job=a.state.problemFor([a.ds]),m=new a.core.Model(job);
+  m.phases.forEach(P=>assert.equal(m.profileParams(P,m.datasets[0],job.values[0]).profileType,'split_pvoigt'));
 });
 
 test('a saved project keeps the matrix of each WPPF extraction in its own entry, not in project.json', async () => {
@@ -1706,7 +1695,7 @@ test('the area normaliser includes the SL/HL asymmetry (brute-force integral of 
   const out = a.run(`(function(){var p={profileType:'tch_aniso',U:0,V:0,W:5,X:5,Y:0,SL:0.05,HL:0.02,minFwhm:0.005},prep=prepareVoigt(10,10,{d:1},p),
     asym=Object.assign({},prep,{x0:0,max_d:Infinity,pedestal:0}),sym=Object.assign({},asym,{asym_param:0}),L=3000*prep.fwhm_total,n=2e5,diff=0;
     for(var i=0;i<n;i++){var u=-1+(i+0.5)*2/n,x=L*u*u*u,dx=3*L*u*u*2/n;diff+=(evalVoigt(x,asym)-evalVoigt(x,sym))*dx;}
-    return [getPseudoVoigtArea(10,{d:1},p),prep.analyticArea+diff,prep.analyticArea];})()`);
+    return [preparedProfileArea(prep),prep.analyticArea+diff,prep.analyticArea];})()`);
   assert.ok(Math.abs(out[0] - out[1]) < 2e-4 * out[1], out.join(' '));
   assert.ok(out[0] > out[2] * 1.01, 'the asymmetry visibly changes the area here');
 });
@@ -1807,7 +1796,7 @@ test('transparency estimates carry the physical sign: a penetrating beam moves t
   const src = read('js/rietveld/rv_absorption.js');
   assert.match(src, /transparency90:R>0\?-1\/\(2\*R\*mu90\)/);
   const a = app();
-  assert.ok(a.run('calculatePeakShift(40,{profileType:"simple_pvoigt",trns:-0.001})') < 0, 'negative t shifts down');
+  assert.ok(a.run('calculatePeakShift(40,0,-0.001)') < 0, 'negative t shifts down');
 });
 
 
@@ -2276,11 +2265,11 @@ test('simulation uses the selected anomalous factors in every starting method an
 // reflection identity, and the actual application extraction boundary.
 function singlePeakReview() {
   const a=app();a.S.calculation='wppf';
-  const ph=a.state.makePhase({name:'single peak',sg:a.state.resolveSG(221),cell:{a:2},profileType:'simple_pvoigt',separatedProfile:false,atoms:[]});a.state.addPhase(ph);
-  const ds=a.state.makeDataset({name:'peak',tth:Array.from({length:2001},(_,i)=>40+.005*i),y:Array(2001).fill(1),inst:{bkgN:1,lambda2:0,ratio:0}});
+  const ph=a.state.makePhase({name:'single peak',sg:a.state.resolveSG(221),cell:{a:2},atoms:[]});a.state.addPhase(ph);
+  const ds=a.state.makeDataset({name:'peak',tth:Array.from({length:2001},(_,i)=>40+.005*i),y:Array(2001).fill(1),inst:{bkgN:1,lambda2:0,ratio:0,resolutionType:'simple_pvoigt'}});
   a.S.datasets.push(ds);a.state.selectIds([ds.id]);
-  Object.assign(ds.p,{'p1.GU':0,'p1.GV':0,'p1.GW':80,'p1.GP':0,'p1.LX':10,'p1.eta':.5,bkg0:1});
-  Object.keys(ds.fit).forEach(n=>ds.fit[n]=n==='p1.GW');
+  Object.assign(ds.p,{'inst.U':0,'inst.V':0,'inst.W':80,'inst.X':10,'inst.eta':.5,'p1.size':10,bkg0:1});
+  Object.keys(ds.fit).forEach(n=>ds.fit[n]=n==='inst.W');
   const job=a.state.jobFor(ds),m=new a.core.Model(job),p=m.evalPhase(0,0,job.values[0]),col=p.cols.find(Boolean);
   assert.equal(p.cols.filter(Boolean).length,1);
   ds.y=new Float64Array(ds.y);for(let i=0;i<col.values.length;i++)ds.y[col.start+i]+=10000*col.values[i];
@@ -2306,7 +2295,7 @@ test('cross-dataset links minimize both datasets and count their target derivati
 test('WPPF area errors and precision match the full height-width covariance transform',()=>{
   const a=singlePeakReview(),job=a.state.jobFor(a.ds),r=a.core.refine(job,{evaluateOnly:true,precision:{dataset:0,phase:0,maxRefl:600}});
   assert.equal(r.ok,true,r.msg);const m=new a.core.Model(job),ev=m.evalDataset(0,job.values[0]),ph=ev.phases[0],H=ph.height[0],K=ph.K[0],eps=.001;
-  const plus=m.evalPhase(0,0,{...job.values[0],'p1.GW':80+eps},{heights:ph.height}),minus=m.evalPhase(0,0,{...job.values[0],'p1.GW':80-eps},{heights:ph.height});
+  const plus=m.evalPhase(0,0,{...job.values[0],'inst.W':80+eps},{heights:ph.height}),minus=m.evalPhase(0,0,{...job.values[0],'inst.W':80-eps},{heights:ph.height});
   const kp=(plus.K[0]-minus.K[0])/(2*eps),A=new Float64Array(4),D=job.datasets[0];
   for(let i=0;i<D.y.length;i++){const dh=ph.y[i]/H,dw=(plus.y[i]-minus.y[i])/(2*eps);A[0]+=D.w[i]*dh*dh;A[1]+=D.w[i]*dh*dw;A[3]+=D.w[i]*dw*dw;}A[2]=A[1];
   const inv=a.core.invSPD(A,2),variance=K*K*inv[0]+(H*kp)**2*inv[3]+2*K*H*kp*inv[1],expected=Math.sqrt(r.chi2red*variance);
@@ -2317,7 +2306,7 @@ test('WPPF area errors and precision match the full height-width covariance tran
 test('global extraction keeps the complete fitted scope, sharing, precision and cached joint covariance',async()=>{
   const a=singlePeakReview(),ds=a.ds,other=a.state.makeDataset({name:'second',tth:Array.from(ds.tth),y:Array.from(ds.y),weights:Array.from(ds.weights),inst:a.state.instCopy(ds.inst)});
   a.S.datasets.push(other);other.p={...ds.p};other.fit={...ds.fit};
-  const job=a.state.problemFor([ds,other]);job.vars=[{name:'p1.GW',d:-1}];job.limits={'p1.GW':[-Infinity,Infinity]};
+  const job=a.state.problemFor([ds,other]);job.vars=[{name:'inst.W',d:-1}];job.limits={'inst.W':[-Infinity,Infinity]};
   const fitted=a.core.refine(job,{evaluateOnly:true});assert.equal(fitted.ok,true,fitted.msg);a.state.applyResult([ds,other],fitted,job,true);
   a.context.RV.workspace={dataset:()=>null,phase:()=>null};
   let calls=0;a.context.RV.pool.run=jobs=>{calls++;assert.equal(jobs[0].datasets.length,2);assert.equal(jobs[0].vars[0].d,-1);return {promise:Promise.resolve([a.core.refine(jobs[0],{evaluateOnly:true,precision:jobs[0].precision})]),stopped:()=>false};};
@@ -2378,7 +2367,7 @@ test('saved intensity uncertainties and covariance pairs follow HKLs across a pe
 
 test('each doublet line has its own sample correction and width-independent radiation weight',()=>{
   const a=app();a.run('var pReview={profileType:"tch_aniso",U:2,V:-2,W:5,X:1,Y:0,lambda:1.540598,lambda2:1.544426,ratio:.5,zeroShift:.12,sampleDisp:2,sampleTransp:-.003,minFwhm:.001};');
-  const r=a.run('(()=>{const t=150,d=pReview.lambda/(2*Math.sin(t*Math.PI/360)),bragg2=360/Math.PI*Math.asin(pReview.lambda2/(2*d)),axis=Float64Array.from({length:4001},(_,i)=>140+.005*i),c=buildPeakContributions(axis,[{tth:t,d,h_orig:1,k_orig:0,l_orig:0}],pReview);return {x2:c[1].prep.x0,expected:bragg2+calculatePeakShift(bragg2,{profileType:"simple_pvoigt",shft:2,trns:-.003})+.12,ratio:c[1].weight*preparedProfileArea(c[1].prep)/preparedProfileArea(c[0].prep)};})()');
+  const r=a.run('(()=>{const t=150,d=pReview.lambda/(2*Math.sin(t*Math.PI/360)),bragg2=360/Math.PI*Math.asin(pReview.lambda2/(2*d)),axis=Float64Array.from({length:4001},(_,i)=>140+.005*i),c=buildPeakContributions(axis,[{tth:t,d,h_orig:1,k_orig:0,l_orig:0}],pReview);return {x2:c[1].prep.x0,expected:bragg2+calculatePeakShift(bragg2,2,-.003)+.12,ratio:c[1].weight*preparedProfileArea(c[1].prep)/preparedProfileArea(c[0].prep)};})()');
   assert.ok(Math.abs(r.x2-r.expected)<1e-12);assert.ok(Math.abs(r.ratio-.5)<1e-12);
   a.run('pReview.polK=.83;');const corrected=a.run('(()=>{const axis=Float64Array.from({length:4001},(_,i)=>140+.005*i),c=buildPeakContributions(axis,[{tth:150,d:1,h_orig:1,k_orig:0,l_orig:0}],pReview);return c[1].weight*preparedProfileArea(c[1].prep)/preparedProfileArea(c[0].prep)/(sharkoLp(c[1].prep.x0,{K:.83})/sharkoLp(c[0].prep.x0,{K:.83}));})()');
   assert.ok(Math.abs(corrected-.5)<1e-12);
@@ -2386,7 +2375,7 @@ test('each doublet line has its own sample correction and width-independent radi
 
 test('FWHM measures simple, split and asymmetric shapes while preserving the truncation radius',()=>{
   const a=app();for(const type of ['simple_pvoigt','split_pvoigt','tch_aniso']){
-    a.context.reviewType=type;const r=a.run('(()=>{const G=Math.pow(.1/GSAS_GAUSSIAN_TO_DEG,2),L=.1*Math.cos(Math.PI/6)/GSAS_LORENTZIAN_TO_DEG,p=prepareVoigt(60,60,{h_orig:1,k_orig:0,l_orig:0,d:1},{profileType:reviewType,GU:0,GV:0,GW:G,LX:L,eta:.5,GU_L:0,GV_L:0,GW_L:G,LX_L:L,GU_R:0,GV_R:0,GW_R:4*G,LX_R:2*L,eta_split:.5,U:0,V:0,W:G,X:L,SL:.02,HL:0,minFwhm:.001});const radius=p.max_d;let lo=0,hi=radius;for(let j=0;j<55;j++){let d=(lo+hi)/2;if(evalVoigt(60+d,p)>.5*evalVoigt(60,p))lo=d;else hi=d;}const right=(lo+hi)/2;lo=0;hi=radius;for(let j=0;j<55;j++){let d=(lo+hi)/2;if(evalVoigt(60-d,p)>.5*evalVoigt(60,p))lo=d;else hi=d;}return {width:p.fwhm_total,measured:right+(lo+hi)/2,radius,sameRadius:p.max_d};})()');
+    a.context.reviewType=type;const r=a.run('(()=>{const G=Math.pow(.1/GSAS_GAUSSIAN_TO_DEG,2),L=.1*Math.cos(Math.PI/6)/GSAS_LORENTZIAN_TO_DEG,p=prepareVoigt(60,60,{h_orig:1,k_orig:0,l_orig:0,d:1},{profileType:reviewType,size:1e9,U:0,V:0,W:G,X:L,eta:.5,U_L:0,V_L:0,W_L:G,X_L:L,U_R:0,V_R:0,W_R:4*G,X_R:2*L,eta_split:.5,SL:.02,HL:0,minFwhm:.001});const radius=p.max_d;let lo=0,hi=radius;for(let j=0;j<55;j++){let d=(lo+hi)/2;if(evalVoigt(60+d,p)>.5*evalVoigt(60,p))lo=d;else hi=d;}const right=(lo+hi)/2;lo=0;hi=radius;for(let j=0;j<55;j++){let d=(lo+hi)/2;if(evalVoigt(60-d,p)>.5*evalVoigt(60,p))lo=d;else hi=d;}return {width:p.fwhm_total,measured:right+(lo+hi)/2,radius,sameRadius:p.max_d};})()');
     assert.ok(Math.abs(r.width-r.measured)<1e-10,type);assert.equal(r.radius,r.sameRadius);if(type==='simple_pvoigt')assert.ok(Math.abs(r.width-.1)<.0001);
   }
 });
@@ -2401,11 +2390,11 @@ test('variance-boundary steps leave independent coordinates free to improve',()=
 });
 
 test('GPU rejected infeasible candidates do not appear as retained best costs',async()=>{
-  const a=singlePeakReview(),job=a.state.jobFor(a.ds);job.algorithm='pt';job.maxIter=1;job.vars=[{name:'p1.GW',d:0}];job.pt={chains:2,sweeps:10,maxTemp:5,seed:17};
+  const a=singlePeakReview(),job=a.state.jobFor(a.ds);job.algorithm='pt';job.maxIter=1;job.vars=[{name:'inst.W',d:0}];job.pt={chains:2,sweeps:10,maxTemp:5,seed:17};
   const r=await a.core.refineAsync(job,{linearStart:false,ptBackend:ctx=>{
     const bad=Float64Array.from(ctx.x);bad[0]=-100;assert.equal(ctx.feasible(bad),false);
     return {x:bad,stopped:true,pt:{backend:'test',sweeps:10,initialChi2:ctx.setup.initialCost,bestChi2:0}};
-  }});assert.equal(r.ok,true,r.msg);assert.equal(r.values[0]['p1.GW'],80);assert.ok(Math.abs(r.pt.bestChi2-r.pt.initialChi2)<1e-12);
+  }});assert.equal(r.ok,true,r.msg);assert.equal(r.values[0]['inst.W'],80);assert.ok(Math.abs(r.pt.bestChi2-r.pt.initialChi2)<1e-12);
 });
 
 test('site-symmetry dependent coordinates carry their correlated ESD into CIF export',()=>{

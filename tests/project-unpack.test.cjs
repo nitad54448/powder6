@@ -74,9 +74,9 @@ test('datasets must be a list',
 
 test('one project format is read, and any other one is refused', async () => {
   const say = async edit => { try { await RV.project.unpack(await archive(edit)); } catch (e) { return e.message; } return 'read'; };
-  assert.equal(RV.project.VERSION, 7); assert.equal(await say(doc => { doc.version = 7; }), 'read');
+  assert.equal(RV.project.VERSION, 8); assert.equal(await say(doc => { doc.version = 8; }), 'read');
   // the message repeats nothing of the file
-  for (const version of [6, 8, '7', 7.5, null, undefined, { a: 1 }, '<b>6</b>']) assert.equal(await say(doc => { doc.version = version; doc.program = 'Powder 6, <b>5.0.1</b>'; }), 'This project is not in format 7, the only project format that this version of Powder 6 reads.');
+  for (const version of [7, 9, '8', 8.5, null, undefined, { a: 1 }, '<b>6</b>']) assert.equal(await say(doc => { doc.version = version; doc.program = 'Powder 6, <b>5.0.1</b>'; }), 'This project is not in format 8, the only project format that this version of Powder 6 reads.');
   assert.match(await say(doc => { doc.format = 'other'; }), /not a Powder 6 project/);
 });
 

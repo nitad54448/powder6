@@ -188,7 +188,7 @@ test('distance helpers share the lattice search instead of keeping their own she
 
 test('doublet size broadening uses each line wavelength and preserves the source area ratio', () => {
   const profile=js('profile.js');
-  const p={profileType:'tch_aniso',separated:true,U:0,V:0,W:0,X:0,Y:0,Z:0,size:.1,sizeMix:1,strain:0,lambda:1.540598,lambda2:1.544426,ratio:.5,minFwhm:1e-6};
+  const p={profileType:'tch_aniso',U:0,V:0,W:0,X:0,Y:0,Z:0,size:.1,sizeMix:1,strain:0,lambda:1.540598,lambda2:1.544426,ratio:.5,minFwhm:1e-6};
   const peak={tth:80,d:p.lambda/(2*Math.sin(40*Math.PI/180)),h_orig:1,k_orig:0,l_orig:0};
   const axis=Float64Array.from({length:2001},(_,i)=>70+i*.01), cs=profile.buildPeakContributions(axis,[peak],p);
   assert.equal(cs.length,2);
